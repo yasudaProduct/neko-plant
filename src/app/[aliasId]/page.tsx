@@ -41,7 +41,7 @@ export async function generateMetadata({
       url: `/${profile.aliasId}`,
       images: profile.imageSrc
         ? [{ url: profile.imageSrc, alt: `${profile.name}さんのプロフィール画像` }]
-        : [{ url: "/images/og-image.png", width: 1200, height: 630, alt: SITE_NAME }],
+        : [{ url: "/images/og-image-v2.png", width: 1200, height: 630, alt: SITE_NAME }],
     },
     // 投稿が無いプロフィールは薄いページなのでインデックスさせない
     robots: stats.postCount === 0 ? { index: false, follow: true } : undefined,

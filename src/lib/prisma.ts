@@ -1,6 +1,12 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+// scripts/e2e-seed.ts（tsx）と e2e/（Playwright）からも読み込まれるので、パスの別名（@/）を使わず相対パスで書く
+import { PrismaClient } from "../generated/prisma/client";
+import { pgPoolOptions } from "./pg-pool-options";
 
 const prisma = new PrismaClient({
+    // Prisma 7 は DB への接続をドライバ（node-postgres）に任せる。
+    // 接続文字列の解釈と既定値が Prisma 6 と違うので、pgPoolOptions で今までと同じ動きに揃える
+    adapter: new PrismaPg(pgPoolOptions(process.env.DATABASE_URL)),
     log: // https://www.prisma.io/docs/orm/prisma-client/observability-and-logging/logging
         [
             // {

@@ -23,7 +23,7 @@ brew install supabase/tap/supabase
 npm ci
 ```
 
-`postinstall` で `prisma generate` が走ります。
+`postinstall` で `prisma generate` が走り、Prisma Client が `src/generated/prisma` に生成されます（コミットしないファイルです）。
 
 ### 2. Supabase をローカル起動
 
@@ -86,8 +86,8 @@ npm run dev     # http://localhost:3000
 | 変数 | 説明 |
 | --- | --- |
 | `NEXT_PUBLIC_APP_BASE_URL` | アプリのベースURL（ローカルは `http://localhost:3000`） |
-| `DATABASE_URL` | Prisma の接続先（pgbouncer 経由） |
-| `DIRECT_URL` | Prisma の直接接続先（マイグレーション・イントロスペクション用） |
+| `DATABASE_URL` | アプリの DB 接続先（本番は Supavisor 経由）。ローカル以外のホストには暗号化して繋ぐ（[database.md](../04-operations/database.md#アプリから-db-への接続)） |
+| `DIRECT_URL` | Prisma CLI の接続先（`npm run db:pull` が使う直接接続） |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase API のURL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key（**クライアントに露出する**） |
 | `SUPABASE_SERVICE_ROLE_KEY` | service role key（**サーバー専用。絶対に露出させない**） |
@@ -158,6 +158,8 @@ npm run e2e      # E2E（要: seed:e2e 済み）
 | --- | --- |
 | RLS エラーが出る | anon key の形式が古い。`supabase status` の値に更新する |
 | Prisma の型が合わない | `npm run db:pull` で `schema.prisma` を DB に追従させる |
+| `@/generated/prisma/client` が見つからない | `npx prisma generate` で Prisma Client を作り直す |
+| アプリを Docker（`compose.yml`）で動かすと DB に繋がらない | Docker のサービス名などローカル以外のホスト名には暗号化して繋ぐため。`DATABASE_URL` に `sslmode=disable` を付ける |
 | E2E がデータ不足で落ちる | `npm run seed:e2e` を実行する |
 | `supabase db reset` が失敗する | Docker が起動しているか、`supabase start` が完了しているか確認 |
 

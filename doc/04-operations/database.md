@@ -5,7 +5,8 @@
 **スキーマの正は `supabase/migrations/*.sql`（Supabaseマイグレーション）です。**
 
 `prisma/schema.prisma` は `prisma db pull` で生成される **Prisma Client 用のイントロスペクション成果物**であり、
-**手で編集しません**。RLS・ストレージポリシー・トリガー・関数もすべてマイグレーションSQLに含めます。
+**手で編集しません**（例外は先頭の `generator` / `datasource` ブロックだけ。[Prisma の構成](#prisma-の構成)）。
+RLS・ストレージポリシー・トリガー・関数もすべてマイグレーションSQLに含めます。
 
 ### 禁止事項
 
@@ -85,6 +86,77 @@ npm run db:pull      # prisma db pull + prisma generate
 5. **`supabase db reset` は空テーブルにインデックスを張るだけなのでマージ処理を通らない。**
    重複を仕込んでマイグレーションを単体実行し、関連データが保たれることを別途確認する
 
+## Prisma の構成
+
+Prisma 7 を使います（2026-12 に 6.4.1 から更新）。Prisma 7 は Rust のクエリエンジンを持たず、
+DB への接続をドライバ（`@prisma/adapter-pg` = node-postgres）に任せます。
+
+### バージョン
+
+- `prisma` / `@prisma/client` / `@prisma/adapter-pg` の3つは、**`^` を付けずに同じ版に固定**する
+- **`latest` で入れない。** 2026-12 時点で npm の `latest` は Prisma 8 の RC を指している。8 の CLI には
+  `generate` と `db pull` がなく、使い方が大きく変わるため、8 系へ上げるかは別に判断する
+- 更新の手順は [Prisma を更新するとき](#prisma-を更新するとき)
+
+### `schema.prisma` の generator / datasource
+
+モデル定義は `db pull` の生成物ですが、先頭の `generator` / `datasource` ブロックは `db pull` が中身を保つので、
+**この2つだけは手で管理します**。
+
+| 設定 | 理由 |
+| --- | --- |
+| `provider = "prisma-client"` | Prisma 7 の generator（旧来の `prisma-client-js` は使わない） |
+| `output = "../src/generated/prisma"` | この generator は出力先の指定が必須 |
+| `moduleFormat = "cjs"` | 既定の ESM で出すと `import.meta` を含み、Playwright が `e2e/plant-page.test.ts`（`src/lib/prisma.ts` を読み込む）を読めない |
+| datasource に `url` を書かない | Prisma 7 では接続先を `prisma.config.ts` に書く |
+| `schemas = ["auth", "public"]` | `auth.users` を参照するため。複数スキーマは Prisma 7 で正式機能になり、`previewFeatures` は不要 |
+
+**`db pull` はこの2つのブロックの中のコメントを消します。** 説明は `schema.prisma` に書かず、ここに書きます。
+
+### 生成されるクライアント
+
+- `prisma generate` の出力は `src/generated/prisma`。**コミットしない**（`.gitignore` 済み）。
+  `npm install` の `postinstall` と、Vercel の `vercel-build` で毎回作り直す
+- 型と `Prisma` 名前空間は **`@/generated/prisma/client` から import する**（`@prisma/client` からではない）
+- ESLint と Vitest のカバレッジの対象からは外している
+
+### CLI の設定（`prisma.config.ts`）
+
+- Prisma CLI（`generate` / `db pull` / `validate`）の設定。接続先は `DIRECT_URL`、無ければ `DATABASE_URL`
+- **Prisma 7 の CLI は `.env` を自動で読みません。** `npm run db:pull` は `dotenv -e .env.local --` を挟むのでそのまま動く。
+  `npx prisma db pull` を直接実行すると接続先が無いため失敗する
+- 接続先は `env()` ではなく `process.env` で読む。`env()` は未設定だと例外になり、DB の環境変数が無い CI の
+  `npm ci`（postinstall の `prisma generate`）が落ちるため。`generate` は DB に接続しない
+
+### アプリから DB への接続
+
+`src/lib/prisma.ts` が `DATABASE_URL` で接続します。Prisma 6 は接続文字列を自前で解釈していましたが、
+Prisma 7 は node-postgres に任せるため、解釈と既定値が変わります。
+**`src/lib/pg-pool-options.ts` で Prisma 6 と同じ動きに揃えています。**
+
+| 項目 | Prisma 6 | node-postgres の既定 | `pgPoolOptions` での扱い |
+| --- | --- | --- | --- |
+| TLS（`sslmode` の指定なし） | 試みる（証明書は検証しない） | **平文** | ローカル（`127.0.0.1` / `localhost` / `[::1]`）以外なら暗号化を必須にする（証明書は検証しない） |
+| `sslmode=prefer` / `require` | 暗号化する（証明書は検証しない） | 証明書を検証する（`verify-full` 扱い） | `uselibpqcompat=true` を足し、証明書は検証しない |
+| `connection_limit` | 接続数の上限 | 読まない（既定 10） | `max` に移す |
+| `connect_timeout` | 既定 5 秒 | 読まない（無制限） | ミリ秒にして移す。無ければ 5 秒 |
+| `pgbouncer=true` | 名前付きのプリペアドステートメントを使わない | 読まない | そのまま。adapter-pg はもともと使わないので、Supavisor のトランザクションモード（6543）でも動く |
+
+- 本番の `DATABASE_URL` は今の値のままで動き、暗号化の強さも Prisma 6 のときと同じです
+- 証明書まで検証するには `sslmode=verify-full` と Supabase の CA 証明書が要ります。今は入れていません
+- Docker のサービス名（`compose.yml` で使う `supabase_network_neko-plant` 内のホスト名など）でローカルの DB に繋ぐときは、
+  ローカルと判定できないので `DATABASE_URL` に `sslmode=disable` を付けてください
+
+### Prisma を更新するとき
+
+1. 3つのパッケージを同じ版にして入れる（`npm install --save-exact`。`prisma` は `-D`）
+2. `npm audit --omit=dev --audit-level=high` を確認する。`@prisma/client` は `prisma`（CLI）を任意の peer 依存に持つため、
+   **CLI の依存も本番の依存として監査されます**。`package.json` の `overrides.effect` はこのために置いている
+   （[deployment.md](./deployment.md#security-ジョブが落ちたとき)）
+3. `npm run db:pull` でモデル定義に差分が出ないか確認する
+4. `npx playwright test --list` で E2E のテストファイルが全部読み込めるか確認する（生成物の形式が変わると `e2e/plant-page.test.ts` で落ちる）
+5. ユニットテスト・E2E と、Vercel のプレビューでの投稿・いいね・削除を通す
+
 ## 本番反映
 
 **リモートの Supabase プロジェクトは本番のみ**です。
@@ -130,6 +202,9 @@ supabase migration repair --status reverted <タイムスタンプ>  # 未適用
 | 古いマイグレーションが今は存在しないテーブルを参照している | 正常。歴代の積み上げなので、**現在の状態は最新のマイグレーション群と pgTAP テストで確認**する |
 | マスタデータを `seeds/` に置いたのに本番に入っていない | `seeds/*.sql` は**ローカルの `db reset` 専用**でリモートに届かない（`supabase db push` はマイグレーションのみ）。参照整合が必要なマスタはマイグレーションへ移す |
 | 式インデックスが `schema.prisma` に出てこない | 正常。Prisma は式インデックスを表現できず doc コメントだけが付く。`prisma migrate` を使うと消えるので使わない |
+| `npx prisma db pull` が接続先が無いと言って失敗する | Prisma 7 の CLI は `.env` を読まない。`npm run db:pull` を使う |
+| `@/generated/prisma/client` が見つからない | 生成物はコミットしていない。`npm install`（postinstall）か `npx prisma generate` で作る |
+| `db pull` の後、`schema.prisma` の generator / datasource に書いたコメントが消える | 仕様。説明は [Prisma の構成](#prisma-の構成) に書く |
 
 ## マスタデータの置き場
 

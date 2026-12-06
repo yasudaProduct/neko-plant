@@ -46,9 +46,12 @@ export const metadata: Metadata = {
     type: "website",
     locale: "ja_JP",
     siteName: SITE_NAME,
+    // 画像を差し替えるときは上書きせず別名で置く (X / LINE は og:image をURL単位でキャッシュするため)
+    // twitter.images はここに書かない: 子ページは twitter を上書きしないので、
+    // 書くと投稿・植物ページでも X に共通画像が出てしまう (X は og:image にフォールバックする)
     images: [
       {
-        url: "/images/og-image.png",
+        url: "/images/og-image-v2.png",
         width: 1200,
         height: 630,
         alt: SITE_NAME,

@@ -47,7 +47,7 @@ export async function generateMetadata({
       url: `/posts/${post.id}`,
       images: post.imageUrls.length > 0
         ? [{ url: post.imageUrls[0], alt: `${post.user.name}さんの猫と植物の写真` }]
-        : [{ url: "/images/og-image.png", width: 1200, height: 630, alt: SITE_NAME }],
+        : [{ url: "/images/og-image-v2.png", width: 1200, height: 630, alt: SITE_NAME }],
     },
   };
 }

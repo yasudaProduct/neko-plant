@@ -42,7 +42,7 @@ export async function generateMetadata({
       url: `/plants/${plant.id}`,
       images: plant.mainImageUrl
         ? [{ url: plant.mainImageUrl, alt: plant.name }]
-        : [{ url: "/images/og-image.png", width: 1200, height: 630, alt: SITE_NAME }],
+        : [{ url: "/images/og-image-v2.png", width: 1200, height: 630, alt: SITE_NAME }],
     },
   };
 }

@@ -15,6 +15,7 @@
 | **UIの改善候補を確認したい** | [05-backlog/ui-improvement-backlog.md](./05-backlog/ui-improvement-backlog.md) |
 | **指標を見て改善を回す** | [04-operations/analytics.md](./04-operations/analytics.md) |
 | **本番の異常に気づけるようにする** | [04-operations/monitoring.md](./04-operations/monitoring.md) |
+| **アプリ版・API の計画と作業の順番を知る** | [05-backlog/mobile-app-plan.md](./05-backlog/mobile-app-plan.md) |
 
 > **初めて触る場合は [03-architecture/overview.md](./03-architecture/overview.md) の
 > 「DBへの2つの経路」を先に読んでください。** Prisma は RLS をバイパスし、Supabase クライアントは
@@ -65,7 +66,9 @@
 | --- | --- |
 | [ui-improvement-backlog.md](./05-backlog/ui-improvement-backlog.md) | UIレビューで洗い出した、未対応の改善候補 |
 | [growth-backlog.md](./05-backlog/growth-backlog.md) | 本番運用とユーザー獲得の作業リスト（優先順つき） |
-| [cloudflare-migration-plan.md](./05-backlog/cloudflare-migration-plan.md) | ホスティングを Vercel から Cloudflare Workers へ移す計画（保留中。再検討の条件つき） |
+| [mobile-app-plan.md](./05-backlog/mobile-app-plan.md) | アプリ版（Expo）の計画。**全体の作業の順番**、ストア審査に必要な機能、アプリ MVP、リリース |
+| [api-plan.md](./05-backlog/api-plan.md) | アプリ用 API（別の Worker）と `packages/core` の計画。core の設計ルール、モノレポ化、JWT の検証 |
+| [cloudflare-migration-plan.md](./05-backlog/cloudflare-migration-plan.md) | web のホスティングを Vercel から Cloudflare Workers へ移す計画（進行中。アプリ版と API のために再開） |
 
 ### 99-archive — 過去の記録
 

@@ -66,7 +66,7 @@ Cloudflare の制限値や料金は、この調査環境から公式ドキュメ
 | # | 箇所 | 現状 | Cloudflare での問題 / 扱い | 対応 |
 | --- | --- | --- | --- | --- |
 | D1 | `src/lib/prisma.ts` | モジュールスコープの `PrismaClient` シングルトン（Rust エンジン） | **Workers ではリクエストをまたいでソケットを使い回せない**。リクエストごとにクライアントを作り、driver adapter（`pg`）経由で Hyperdrive に繋ぐ必要がある | Phase 1・2 |
-| D2 | `prisma/schema.prisma` の generator | `prisma-client-js`、`binaryTargets`、`previewFeatures = ["multiSchema"]` | Prisma 7 の Rust を使わないクライアントへ移る。`binaryTargets` は不要になる | Phase 1 |
+| D2 | `prisma/schema.prisma` の generator | 1-1 で Prisma 7 の `prisma-client` に変更済み。`runtime` は既定の `nodejs` | **今の生成物は Workers で動かない**（クエリコンパイラの Wasm を実行時にコンパイルするため）。Workers 用の生成物（`runtime = "workerd"`）と Node.js 用をどう分けるかを決める（[P9](#prisma-の生成物について2026-12-11-に確認)） | Phase 0・2 |
 | D3 | `next/image`（15ファイル） | Vercel の画像最適化。`formats: avif/webp`、Supabase Storage を `remotePatterns` で許可 | Cloudflare Images の `IMAGES` バインディングに置き換える（コード変更なし、設定のみ） | Phase 2 |
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
 | D5 | `src/lib/report-error.ts` | `void notify()`。レスポンスを返した後に Webhook を送る | **Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある**。Next.js の `after()` に載せ替える | Phase 1 |
@@ -130,7 +130,7 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 
 | # | 項目 | なぜ見るか |
 | --- | --- | --- |
-| P1 | Cloudflare の Workers の制限値（スクリプトサイズ、CPU時間、メモリ、リクエストボディ）を公式ドキュメントで確認する | 無料プランは CPU 時間とスクリプトサイズが小さく、Next.js の SSR は収まらない見込み。**Workers Paid が前提**になるかを確定する |
+| P1 | Cloudflare の Workers の制限値（スクリプトサイズ、CPU時間、メモリ、リクエストボディ、同時に開ける外向きの接続数）を公式ドキュメントで確認する | 無料プランは CPU 時間とスクリプトサイズが小さく、Next.js の SSR は収まらない見込み。**Workers Paid が前提**になるかを確定する。接続数は Phase 2-3 で DB のプールの大きさ（`max`）を決めるのに使う |
 | P2 | Cloudflare Images の料金と無料枠 | `next/image` の変換数に応じて課金される |
 | P3 | Vercel の現在のプラン、月額、Function のリージョン設定 | `vercel.json` が無いため、リージョンはプロジェクト設定で決まっている。既定の `iad1`（米国東部）のままなら、移行で日本からの応答が大きく速くなる可能性がある |
 | P4 | `neko-and-plant.com` の DNS をどこで管理しているか、レコードの一覧（`www`、MX、TXT の有無） | DNS 移管の手順と、移すべきレコードが決まる |
@@ -138,13 +138,15 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 | P6 | 主要ページの現在の TTFB（`/`、`/plants`、`/plants/[id]`、`/posts/[id]`） | 移行後と比べる基準値 |
 | P7 | Prisma 8 系の状況。7.10.1 に固定したままでよいか | 8 の正式版が出ていれば、Phase 1-1 で上げる先が変わる。**2026-12-06 に確認済み**: 8 は RC のみで、ORM の操作方法も変わるため 7.10.1 で進める（[§1 の再確認](#調査時点の前提2026-10-24)） |
 | P8 | アプリ用の縮小画像に Cloudflare の画像変換を使えるか | Supabase の画像変換は Pro プラン以上が必要。Supabase Storage の公開 URL を元画像にして、料金（P2 と同じ課金体系か）、変換を自分の Storage の画像だけに限れるか（任意の URL を変換させない）、キャッシュの効き方を確かめる。結果は [api-plan.md](./api-plan.md#4-画像) に反映する |
+| P9 | Prisma の生成物を、Workers と Node.js でどう分けるか | 1-1 で入れた今の生成物は Workers で動かない。下の「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」 |
 
 **PoC（使い捨てのブランチで行う）**
 
 1. `npx opennextjs-cloudflare migrate` で雛形を作る。`wrangler.jsonc`、`open-next.config.ts`、`.dev.vars`、`public/_headers`、
    `package.json` のスクリプト（`preview` / `deploy` / `upload` / `cf-typegen`）、`.gitignore`、`next.config.ts` への追記が生成される
-2. Phase 1-1（Prisma 7）のブランチを土台にして、`opennextjs-cloudflare build` を通す
+2. develop（Phase 1-1 の Prisma 7 が入っている）を土台にして、`opennextjs-cloudflare build` を通す。**P9 の生成物の分け方もここで決める**
 3. **Worker のサイズ（圧縮後）を測り、P1 の上限に収まるか確認する**。収まらなければ、何が大きいかを調べるところから始める
+   （Prisma のクエリコンパイラだけで gzip 約 1.1MB ある。P9）
 4. Hyperdrive をローカルの Supabase（`localConnectionString`）に向けて `opennextjs-cloudflare preview` を起動し、トップ・植物詳細・投稿詳細が表示されるか見る
 5. 1つのリクエストの中で、middleware・RSC・Server Action をまたいで `getCloudflareContext().ctx` が同じオブジェクトになるかを確かめる
    （Phase 2-3 の `getPrisma()` がこれを前提にしている）
@@ -152,8 +154,33 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 **判断基準（Go / No-Go）**
 
 - Worker のサイズが Workers Paid の上限に収まる
-- `preview` で主要ページが表示できる
+- `preview` で主要ページが表示できる（どれも DB を読むので、P9 の生成物が Worker の上で動くことの確認にもなる）
 - 月額費用（Workers Paid + Images の見込み）が許容範囲にある
+
+#### Prisma の生成物について（2026-12-11 に確認）
+
+1-1 で入れた生成物（generator の `runtime` は既定の `nodejs`）は、Prisma のクエリコンパイラ（Wasm）を
+**base64 の文字列から実行時にコンパイル**します（`new WebAssembly.Module(bytes)`）。Workers はこれを禁止しているため、
+**今の生成物のままでは、Worker の上で最初のクエリが失敗します**。ビルドが通っても気づけないので、PoC で必ず確かめます。
+
+| 確かめたこと | 結果 | 方法 |
+| --- | --- | --- |
+| Workers で Wasm を実行時にコンパイルできるか | **できない**。`Wasm code generation disallowed by embedder` になる | ローカルの workerd（2026-12-09 版）で `new WebAssembly.Module(bytes)` と `WebAssembly.compile(bytes)` を実行 |
+| `runtime = "workerd"` で生成した場合 | Wasm のファイルが生成先にコピーされ、`import("./query_compiler_fast_bg.wasm?module")` で読み込む形になる。これは Workers で使える形 | 同じスキーマを `runtime = "workerd"` で別の場所に生成して、生成されたコードを読む |
+| `runtime = "workerd"` の生成物を Node.js で使えるか | **使えない**。最初のクエリで `The loaded wasm module was unexpectedly undefined or null once loaded` になる | tsx からクエリを実行 |
+| OpenNext は `.wasm?module` をどう扱うか | wrangler に同梱を任せる（`wrangler-external` プラグイン） | `@opennextjs/cloudflare` 1.20.20 のコード |
+| Next.js の webpack は `.wasm?module` をどう扱うか | 読み込むためのルールは **Edge 向けのビルドにしかない**。OpenNext が使う Node.js 向けのビルドでは、この import をビルドの後まで残す設定が要る見込み | `next` 15.5.28 の `webpack-config.js` |
+| Wasm の大きさ | 既定（`compilerBuild = "fast"`）で 3.4MB、gzip で約 1.1MB。generator の `compilerBuild = "small"` にすると約半分になる見込み（パッケージ内の base64 版の大きさからの概算） | 生成物とパッケージ内のファイル |
+
+Node.js で動かす場面（`next dev`、Vitest、E2E のシードと Playwright、`next build` 中の sitemap の事前生成）は移行後も残るので、
+**Node.js 用と Workers 用の2つの生成物が要ります**。分け方の候補は次の2つで、PoC で選びます。
+
+- **generator を2つ書き**（`runtime` が `nodejs` と `workerd`）、`getPrisma()` が実行環境で選ぶ。
+  Worker のバンドルに使わない方（base64 版の約 4.6MB の JS）が入ってサイズを押し上げないかを確かめる
+- **ビルドの種類で読み込む先を差し替える**（`opennextjs-cloudflare build` のときだけ `workerd` 版を使う）。
+  この場合、そのビルド中の sitemap の事前生成は Node.js で動くので DB の取得に失敗する。sitemap は取得に失敗しても静的なページだけで返す作りなので、実行時の再生成で埋まるかを確かめる
+
+API の Worker も同じ生成物の問題を抱えるので、ここで決めた形を [api-plan.md](./api-plan.md) の A5（生成物の置き場）の判断材料にします。
 
 ### Phase 1: Vercel のまま入れる「両対応」の変更（4〜7日、PR を分ける）
 
@@ -164,6 +191,10 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
+> **結果: [#131](https://github.com/yasudaProduct/neko-plant/pull/131) で develop にマージしました（2026-12-11）。**
+> 今の構成は [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成) が正です。
+> 下の箇条書きは当初の計画で、やってみて変えたところは「計画から変えたこと」の表にまとめています。
+
 - `prisma@7.10.1` / `@prisma/client@7.10.1` / `@prisma/adapter-pg@7.10.1` / `pg` を導入する（**バージョンは明示する**。`latest` は RC を指している）。
   Prisma の3つは `^` を付けずに同じ版に固定する（P7）
 - `schema.prisma` の generator を Prisma 7 の推奨構成にする。`binaryTargets` は削除し、`multiSchema` は正式機能になったので `previewFeatures` から外す
@@ -173,10 +204,24 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 
 > **`schema.prisma` の手編集について**: CLAUDE.md の「`schema.prisma` は手で編集しない」はモデル定義の話です。
 > `generator` / `datasource` ブロックは `prisma db pull` で上書きされないため、手で管理するしかありません。
-> この例外は [database.md](../04-operations/database.md) に書き足します。
+> この例外は [database.md](../04-operations/database.md#prisma-の構成) に書き足しました。
 
 **確認**: `npm test`、`npm run e2e`、`npm run db:pull` で差分が出ないこと、Vercel のプレビューで投稿・いいね・削除が通ること。
 `scripts/e2e-seed.ts` と `e2e/plant-page.test.ts` も `src/lib/prisma.ts` を使うので、シードと E2E が通れば Node.js 直実行（tsx / Playwright）の経路も確認できる。
+
+**計画から変えたこと**
+
+| 項目 | 計画 | 実際 |
+| --- | --- | --- |
+| `pg` | 直接導入する | 入れていない。`@prisma/adapter-pg` の依存として入り（8.23.1）、アプリからは直接 import しないため |
+| generator | Prisma 7 の推奨構成 | `prisma-client` に `output` と **`moduleFormat = "cjs"`** を指定した。ESM のままだと、Playwright が `src/lib/prisma.ts` を読み込むときに失敗する。`runtime` は既定の `nodejs` のままで、この生成物は Workers では動かない（[P9](#prisma-の生成物について2026-12-11-に確認)） |
+| import 先 | `@prisma/client` から変わる | `@/generated/prisma/client`。`src/lib/prisma.ts` だけは tsx と Playwright からも読まれるので相対パスで書いた |
+| DB への接続 | 接続文字列を adapter に渡すだけ | node-postgres は接続文字列の読み方と既定値が Prisma 6 と違う（`sslmode` が無いと暗号化しない、`connect_timeout` を読まずに無制限に待つ、など）。`src/lib/pg-pool-options.ts` の `pgPoolOptions()` で Prisma 6 と同じ動きに揃えた |
+| `?pgbouncer=true` | `pg` では意味を持たない | そのとおり読まれない。adapter-pg は名前の無いプリペアドステートメントを使うので、Supavisor のトランザクションモードでもそのまま使える見込み。本番の Supavisor（6543）経由の動作は CI では確かめられないので、本番に出したあとに確認する |
+| `npm audit` | 想定していなかった | `@prisma/client` が `prisma` を任意の peer に持つため、CLI の依存も本番の依存として監査される。`effect`（high）を `overrides` で、`cross-spawn`（critical）をロックファイルの更新で解消した（[deployment.md](../04-operations/deployment.md#security-ジョブが落ちたとき)） |
+
+**確認の結果**: CI のユニットテスト（134件）、E2E（62件。シードも Prisma 7 経由で DB に書き込む）、pgTAP（162件）がすべて通った。
+本番に出したら、`/api/health` が 200 を返すこと、ログイン・投稿・いいね・削除、既存と同じ名前の植物の追加（一意制約のエラーの扱い）を確かめる。
 
 #### 1-2. `src/core/` を作り、Server Actions の中身を移す（D1）
 
@@ -312,15 +357,20 @@ Supabase の**直接接続**か、Supavisor の**セッションモード（5432
       if (!cf) {
           // next dev / Vitest / E2E / ビルド時の sitemap 事前生成 / 移行期間中の Vercel
           return (nodeClient ??= new PrismaClient({
-              adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+              adapter: new PrismaPg(pgPoolOptions(process.env.DATABASE_URL)), // 1-1 と同じ
               omit,
           }));
       }
-      // Workers ではソケットをリクエスト間で共有できないため、リクエスト(ctx)ごとに作る
+      // Workers ではソケットをリクエスト間で共有できないため、リクエスト(ctx)ごとに作る。
+      // ここで使う PrismaClient は Workers 用の生成物（どう分けるかは P9 で決める）
       let client = requestClients.get(cf.ctx);
       if (!client) {
           client = new PrismaClient({
-              adapter: new PrismaPg({ connectionString: cf.env.HYPERDRIVE.connectionString }),
+              adapter: new PrismaPg({
+                  connectionString: cf.env.HYPERDRIVE.connectionString, // pgPoolOptions は通さない
+                  max: 5, // 仮の値。Workers の同時接続数の上限（P1）より小さくする
+                  connectionTimeoutMillis: 5_000,
+              }),
               omit,
           });
           requestClients.set(cf.ctx, client);
@@ -332,6 +382,13 @@ Supabase の**直接接続**か、Supavisor の**セッションモード（5432
   - `getCloudflareContextOrNull()` は **Workers 上で context が取れないときはエラーにする**（フォールバックで Node 用のシングルトンを作ると、本番でリクエスト間の共有が起きて壊れるため）
   - `ctx` が1リクエストの中で同じオブジェクトであること（middleware・RSC・Server Action をまたいで）は PoC（Phase 0 の手順5）で確認する
   - `omit` の多層防御（`auth.users` の秘匿列）は両方の経路で同じ設定を使う
+  - Node.js の経路は、1-1 と同じく `pgPoolOptions()` を通す。node-postgres の TLS とタイムアウトを Prisma 6 と同じ動きにするため
+    （[database.md](../04-operations/database.md#アプリから-db-への接続)）
+  - **Hyperdrive の接続文字列には `pgPoolOptions()` を通さない**。`pgPoolOptions()` は Supavisor に直接つなぐときの TLS を Prisma 6 に揃えるためのもので、
+    Hyperdrive には当てはまらない。`@cloudflare/workers-types` の型の説明でも、`connectionString` は「ドライバや ORM にそのまま渡せる接続文字列」とされている。
+    DB との間の TLS は Hyperdrive の設定（`wrangler hyperdrive create` の `--sslmode`。PostgreSQL では `require` / `verify-ca` / `verify-full`）で決まる。繋がることは V11 で確かめる
+  - リクエストごとに node-postgres のプールができるので、`max` を明示する。既定は 10 で、1つのリクエストで並行して投げたクエリの数だけ接続を開きうるため、
+    Workers の同時接続数の上限（P1）を超えないようにする。`connectionTimeoutMillis` も既定は無制限なので、Node.js の経路と同じ 5 秒にする
 - `.gitignore` に `.open-next`、`.wrangler`、`.dev.vars*` を追加する
 - `.node-version`（22）を置き、Cloudflare のビルド環境の Node.js を CI と揃える
 - `npm run cf-typegen` で `cloudflare-env.d.ts`（バインディングの型）を生成する
@@ -441,7 +498,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | [monitoring.md](../04-operations/monitoring.md) | ログの確認先、Search Console の手順の「Vercel の環境変数」 |
 | [overview.md](../03-architecture/overview.md) | 技術スタック、構成図、4.5MB の記述 |
 | [storage.md](../03-architecture/storage.md) | 直接アップロードの理由 |
-| [database.md](../04-operations/database.md) | Prisma 7、`prisma.config.ts`、generator ブロックの手編集の例外 |
+| [database.md](../04-operations/database.md) | `getPrisma()` の2つの経路（Node.js と Hyperdrive）、Workers 用の生成物（P9）。Prisma 7 と `prisma.config.ts` は 1-1 で記載済み |
 | [setup.md](../02-development/setup.md) / `.env.example` | `.dev.vars`、Hyperdrive の `localConnectionString` |
 | [commands.md](../02-development/commands.md) | `preview` / `deploy` / `upload` / `cf-typegen`、`vercel-build` の削除 |
 | `README.md` / `CLAUDE.md` | 技術スタック、「Vercelのボディ上限」の記述 |
@@ -471,7 +528,8 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 
 | リスク | 影響 | 対策 |
 | --- | --- | --- |
-| Worker のサイズが上限を超える | デプロイできない | Phase 0 で最初に測る。Prisma 7 は Rust エンジンが無くなる分だけ小さくなる |
+| Worker のサイズが上限を超える | デプロイできない | Phase 0 で最初に測る。Prisma 7 で Rust エンジンは無くなったが、クエリコンパイラの Wasm が gzip で約 1.1MB ある（`compilerBuild = "small"` で約半分。P9） |
+| Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Phase 0 の P9 で Node.js 用と Workers 用の生成物の分け方を決め、`preview`（workerd）で主要ページが表示できることを Go の条件にする |
 | Prisma のクライアントをリクエスト間で共有してしまう | 本番で断続的にクエリが失敗する | Phase 1-2 で呼び出しを `getPrisma()` に一本化し、Phase 2-3 で Workers 用の経路を足す。Workers で context が取れないときはエラーにする |
 | core の切り出し（Phase 1-2）で動作が変わる | 認可の漏れ、表示の崩れ | ドメインごとに PR を分け、既存のユニットテストと E2E を通す。認可は core の中で行い、core のテストで確かめる |
 | Prisma 8 の正式版が出て、7 系の保守が終わる | 依存の脆弱性に対応できなくなる | 8 は ORM の操作方法から変わるので、正式版が出たら 7 系の保守期間と移行手順を確認して別に計画する（P7） |

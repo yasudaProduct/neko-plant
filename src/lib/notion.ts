@@ -19,7 +19,13 @@ let client: Client | undefined;
  */
 export function getNotionClient(): Client {
     if (!client) {
-        client = new Client({ auth: requireEnv("NOTION_API_KEY") });
+        client = new Client({
+            auth: requireEnv("NOTION_API_KEY"),
+            // 通信には同梱の node-fetch ではなく、実行環境の標準の fetch を使う（Cloudflare Workers でも動くように）。
+            // fetch を直接渡さずに関数で包むのは、Notion クライアントが fetch を自分自身を this にして呼ぶため。
+            // Workers の fetch は this が違うと "Illegal invocation" で失敗する
+            fetch: (url, init) => fetch(url, init),
+        });
     }
     return client;
 }

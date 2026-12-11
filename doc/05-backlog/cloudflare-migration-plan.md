@@ -221,8 +221,18 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
 
 #### 1-4. Notion クライアントに標準の fetch を渡す（D6）
 
-`new Client({ auth, fetch: globalThis.fetch })` にします（2.3.0 は `fetch` オプションに対応済み）。
+> **結果: 実装済み（2026-12-11）。** `src/lib/notion.ts` の `getNotionClient()` です。
+
+`new Client({ auth, fetch: (url, init) => fetch(url, init) })` にします（2.3.0 は `fetch` オプションに対応済み）。
 `node-fetch` は import 時に読み込まれますが、通信には使われなくなります。
+
+- **fetch をそのまま渡さず、関数で包みます。** Notion クライアントは fetch を自分自身を `this` にして呼びます（`fetch.call(client, ...)`）。
+  Workers の fetch は `this` が違うと `Illegal invocation` で失敗するため、当初の案（`fetch: globalThis.fetch`）では Workers で動きませんでした
+  （ローカルの workerd で確認）
+- **Next.js のキャッシュの扱いは変わりません。** Notion への通信はすべて `unstable_cache` の中で行います。Next.js の fetch は、この中では
+  個別にキャッシュせず、ページを動的にもしません（Next.js 15.5.28 のコードで確認）。`next build` の出力でも、`/sitemap.xml` は
+  今までどおり1時間ごとの再生成で、`/news` の扱いも変わっていません
+- `node-fetch` が Workers で読み込めるかは、Phase 0 の PoC のビルドで確かめます
 
 ### Phase 2: Cloudflare 側の環境構築（1日）
 

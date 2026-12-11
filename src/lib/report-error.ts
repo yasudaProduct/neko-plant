@@ -6,10 +6,11 @@
  *
  * 設計上の制約が3つある。
  * 1. 例外を投げない  — 通知経路の障害でアプリを落とさない
- * 2. await させない  — 通知の遅延をユーザーのリクエストに波及させない
+ * 2. await させない  — 通知の遅延をユーザーのリクエストに波及させない（通知はレスポンスの後に送る）
  * 3. 個人情報を送らない — 通知先はチャットであり、保存先を増やさない
  */
 
+import { after } from "next/server";
 import { SITE_NAME } from "@/lib/site";
 
 /** 通知に載せてよい補助情報。個人を特定できる値は入れないこと。 */
@@ -147,7 +148,26 @@ async function notify(detail: ErrorDetail, context: ErrorContext): Promise<void>
 }
 
 /**
+ * 通知をレスポンスの後に回す。
+ *
+ * サーバーレスの実行環境（Cloudflare Workers など）は、レスポンスを返した後の処理を
+ * 打ち切ることがある。`after()` に渡すと、実行環境が通知を送り終わるまで待つ
+ * （Vercel・`next start`・OpenNext のどれも `waitUntil` を Next.js に渡している）。
+ *
+ * `after()` はリクエストの外（Vitest や tsx のスクリプト）と、実行環境に `waitUntil` が
+ * 無いときに例外を投げる。そのときは今までどおり、その場で送る。
+ */
+function scheduleNotify(detail: ErrorDetail, context: ErrorContext): void {
+    try {
+        after(() => notify(detail, context));
+    } catch {
+        void notify(detail, context);
+    }
+}
+
+/**
  * エラーを構造化ログに残し、ERROR_WEBHOOK_URL があれば通知する。
+ * ログはその場で残し、通知はレスポンスを返した後に送る。
  *
  * 呼び出し側は await しないこと。戻り値は void。
  */
@@ -168,7 +188,7 @@ export function reportError(error: unknown, context: ErrorContext): void {
         console.error(`[${context.scope}] ${detail.name}: ${detail.message}`);
     }
 
-    void notify(detail, context);
+    scheduleNotify(detail, context);
 }
 
 /** テスト用。間引き状態を初期化する */

@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { after } from "next/server";
 import { reportError, __resetErrorReportThrottle } from "@/lib/report-error";
+
+vi.mock("next/server", () => ({ after: vi.fn() }));
 
 const SLACK_URL = "https://hooks.slack.com/services/T000/B000/xxxx";
 const DISCORD_URL = "https://discord.com/api/webhooks/123/abc";
+
+const afterMock = vi.mocked(after);
 
 describe("reportError", () => {
     let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
@@ -15,6 +20,12 @@ describe("reportError", () => {
         fetchMock = vi.fn().mockResolvedValue({ ok: true });
         vi.stubGlobal("fetch", fetchMock);
         delete process.env.ERROR_WEBHOOK_URL;
+        // 既定はリクエストの外（本物の after() も、Vitest の中ではこの例外を投げる）。
+        // このとき通知はその場で送られる
+        afterMock.mockReset();
+        afterMock.mockImplementation(() => {
+            throw new Error("`after` was called outside a request scope.");
+        });
     });
 
     afterEach(() => {
@@ -122,5 +133,66 @@ describe("reportError", () => {
         reportError(new Error("boom"), { scope: "createPost", petId: undefined });
 
         expect(lastWebhookBody().text).not.toContain("petId");
+    });
+
+    it("after() が waitUntil の無い環境で例外を投げても、その場で通知する", () => {
+        process.env.ERROR_WEBHOOK_URL = SLACK_URL;
+        afterMock.mockImplementation(() => {
+            throw new Error("`after()` will not work correctly, because `waitUntil` is not available in the current environment.");
+        });
+
+        expect(() => reportError(new Error("boom"), { scope: "createPost" })).not.toThrow();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    describe("リクエストの中（after() が使えるとき）", () => {
+        let afterCallbacks: Array<() => unknown>;
+
+        /** レスポンスを返した後に、Next.js が after() の処理を順に実行するのを再現する */
+        async function runAfterCallbacks() {
+            for (const callback of afterCallbacks) {
+                await callback();
+            }
+        }
+
+        beforeEach(() => {
+            afterCallbacks = [];
+            afterMock.mockImplementation((task) => {
+                if (typeof task === "function") afterCallbacks.push(task);
+            });
+        });
+
+        it("ログはその場で残し、通知はレスポンスの後に送る", async () => {
+            process.env.ERROR_WEBHOOK_URL = SLACK_URL;
+            reportError(new Error("boom"), { scope: "createPost", postId: 7 });
+
+            expect(lastLoggedPayload().scope).toBe("createPost");
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(afterCallbacks).toHaveLength(1);
+
+            await runAfterCallbacks();
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(lastWebhookBody().text).toContain("postId=7");
+        });
+
+        it("同じエラーの連投は、レスポンスの後に送るときも間引く", async () => {
+            process.env.ERROR_WEBHOOK_URL = SLACK_URL;
+            reportError(new Error("boom"), { scope: "createPost" });
+            reportError(new Error("boom"), { scope: "createPost" });
+
+            await runAfterCallbacks();
+
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+
+        it("Webhook が失敗しても after() の処理は reject しない", async () => {
+            process.env.ERROR_WEBHOOK_URL = SLACK_URL;
+            fetchMock.mockRejectedValue(new Error("network down"));
+            reportError(new Error("boom"), { scope: "createPost" });
+
+            await expect(runAfterCallbacks()).resolves.toBeUndefined();
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
     });
 });

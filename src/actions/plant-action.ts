@@ -1,7 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { Plant } from "../types/plant";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_PLANT_NAME_LENGTH, STORAGE_PATH } from "@/lib/const";

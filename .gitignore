@@ -42,6 +42,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Prisma Client（prisma generate の生成物。npm install の postinstall とビルドで作り直す）
+/src/generated/prisma
+
 # Playwright
 node_modules/
 /test-results/

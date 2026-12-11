@@ -39,8 +39,9 @@
 | `supabase db diff -f <名前>` | ローカルDBの変更から差分マイグレーションを生成 |
 | `supabase db diff --schema storage,auth,public -f <名前>` | storage/auth を含めて差分を出す |
 | `npm run db:pull` | DB → `schema.prisma` 同期 + Prisma Client 再生成 |
+| `npx prisma generate` | Prisma Client だけを `src/generated/prisma` に作り直す（`npm install` の postinstall でも走る） |
 
-**`prisma db push` / `prisma migrate` は使いません。**
+**`prisma db push` / `prisma migrate` は使いません。** `npx prisma db pull` を直接実行せず、`.env.local` を読み込む `npm run db:pull` を使います。
 理由と手順は [../04-operations/database.md](../04-operations/database.md) を参照してください。
 
 ### 本番反映

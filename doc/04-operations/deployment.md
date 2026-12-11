@@ -14,6 +14,7 @@
 
 Vercel は `npm run vercel-build`（= `prisma generate && next build`）を使います。
 `prisma generate` を挟むのは、Prisma Client がビルド時に必要なためです。
+生成物（`src/generated/prisma`）はコミットしないので、ビルドのたびにここで作り直します（[database.md](./database.md#prisma-の構成)）。
 
 ### Node.js のバージョン
 
@@ -54,6 +55,12 @@ Vercel はメジャーしか選べないので、デプロイのビルドログ�
    - 例: `tailwindcss-animate` は `tailwind.config.ts` から読み込むビルド時プラグインなのに `dependencies` にあったため、
      `braces`（GHSA-vfj7-8cjw-p6xm、`<=3.0.3` が対象で最新の 3.0.3 にも修正なし）が本番スコープに入って落ちた。`devDependencies` へ移して解消した
 4. 実行時に使われるのにパッチ版がない場合は、ゲートを緩めずに代替パッケージへの置き換えを検討する
+
+**Prisma の CLI は devDependencies に置いても本番スコープで監査されます。** `@prisma/client` が `prisma`（CLI）を任意の peer 依存に持つためです。
+`package.json` の `overrides.effect`（`3.22.6`）はこのために置いています。`@prisma/config@7.10.1` が `effect@3.20.0` に固定しており、
+ReDoS（GHSA-7589-6fvf-x4pw、`<=3.22.0` が対象）で落ちるためです。`effect` は CLI の設定の読み込みでしか使われず、アプリの実行時には載りません。
+Prisma を更新したら `npm ls effect` を見て、Prisma 側が修正版を使うようになっていれば `overrides.effect` を外します。
+同じ理由で本番スコープに入った `cross-spawn`（GHSA-ghv9-86vm-4v8m ほか。Windows のみが対象）は、lockfile 上で修正版の 7.1.2 に上げています。
 
 devDependencies 側の high 以上は CI のゲート対象外のため、`npm audit`（`--omit=dev` なし）で時々確認する。
 2026-10 に Vitest 4.1.12 へ更新し（`tinypool` への依存がなくなり、`@vitest/mocker` も修正版になる）、
@@ -156,7 +163,8 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 | 変数 | 用途 |
 | --- | --- |
 | `NEXT_PUBLIC_APP_BASE_URL` | canonical / OGP / sitemap の基準URL |
-| `DATABASE_URL` / `DIRECT_URL` | Prisma の接続先 |
+| `DATABASE_URL` | アプリの DB 接続先（Supavisor 経由）。`sslmode` が無くても暗号化して繋ぐ（[database.md](./database.md#アプリから-db-への接続)） |
+| `DIRECT_URL` | Prisma CLI（`db pull`）の接続先。アプリの実行時には使わない |
 | `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase クライアント |
 | `SUPABASE_SERVICE_ROLE_KEY` | サーバー専用。退会時のストレージ削除等 |
 | `AI_PROVIDER` / `GEMINI_API_KEY` | AI植物判定 |

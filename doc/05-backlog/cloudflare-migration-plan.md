@@ -69,8 +69,8 @@ Cloudflare の制限値や料金は、この調査環境から公式ドキュメ
 | D2 | `prisma/schema.prisma` の generator | 1-1 で Prisma 7 の `prisma-client` に変更済み。`runtime` は既定の `nodejs` | **今の生成物は Workers で動かない**（クエリコンパイラの Wasm を実行時にコンパイルするため）。Workers 用の生成物（`runtime = "workerd"`）と Node.js 用をどう分けるかを決める（[P9](#prisma-の生成物について2026-12-11-に確認)） | Phase 0・2 |
 | D3 | `next/image`（15ファイル） | Vercel の画像最適化。`formats: avif/webp`、Supabase Storage を `remotePatterns` で許可 | Cloudflare Images の `IMAGES` バインディングに置き換える（コード変更なし、設定のみ） | Phase 2 |
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
-| D5 | `src/lib/report-error.ts` | `void notify()`。レスポンスを返した後に Webhook を送る | **Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある**。Next.js の `after()` に載せ替える | Phase 1 |
-| D6 | `src/lib/notion.ts` | `@notionhq/client` 2.3.0（既定で `node-fetch` を使う） | `nodejs_compat` 下でも `node-fetch` が動くかは不確実。標準の fetch を関数で包んで渡す（[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | Phase 1 |
+| D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。Workers で通知が届くかは V12 で確かめる | Phase 3 |
+| D6 | `src/lib/notion.ts` | 1-4 で通信を標準の fetch に変更済み（`@notionhq/client` 2.3.0。fetch は関数で包んで渡す。[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | 通信には `node-fetch` を使わなくなったが、Notion クライアントが読み込み時に `require` する。Workers で読み込めるかを PoC で確かめる | Phase 0 |
 | D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。Phase 3 で nonce 付き CSP の動作を確認する | Phase 3 |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
 | D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`） | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える | Phase 2 |
@@ -147,7 +147,8 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 2. develop（Phase 1-1 の Prisma 7 が入っている）を土台にして、`opennextjs-cloudflare build` を通す。**P9 の生成物の分け方もここで決める**
 3. **Worker のサイズ（圧縮後）を測り、P1 の上限に収まるか確認する**。収まらなければ、何が大きいかを調べるところから始める
    （Prisma のクエリコンパイラだけで gzip 約 1.1MB ある。P9）
-4. Hyperdrive をローカルの Supabase（`localConnectionString`）に向けて `opennextjs-cloudflare preview` を起動し、トップ・植物詳細・投稿詳細が表示されるか見る
+4. Hyperdrive をローカルの Supabase（`localConnectionString`）に向けて `opennextjs-cloudflare preview` を起動し、トップ・植物詳細・投稿詳細が表示されるか見る。
+   `/news` も開き、Notion クライアントが読み込む `node-fetch` でエラーにならないかを見る（D6）
 5. 1つのリクエストの中で、middleware・RSC・Server Action をまたいで `getCloudflareContext().ctx` が同じオブジェクトになるかを確かめる
    （Phase 2-3 の `getPrisma()` がこれを前提にしている）
 
@@ -258,7 +259,7 @@ Workers 用の経路は Phase 2-3 で足します。
 
 #### 1-3. `reportError` の通知を `after()` に載せる（D5）
 
-> **結果: 実装済み（2026-12-11）。** 今の動きは [monitoring.md の「使い方」](../04-operations/monitoring.md#使い方) が正です。
+> **結果: [#133](https://github.com/yasudaProduct/neko-plant/pull/133) で develop にマージしました（2026-12-12）。** 今の動きは [monitoring.md の「使い方」](../04-operations/monitoring.md#使い方) が正です。
 
 `void notify(...)` を Next.js の `after(() => notify(...))` に置き換えます。`after()` が例外を投げるのは、リクエストの外（Vitest や tsx のスクリプト）と、
 実行環境が `waitUntil` を用意していないときです。そのときは `try/catch` で受けて、今と同じ `void notify()` にします。
@@ -273,7 +274,7 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
 
 #### 1-4. Notion クライアントに標準の fetch を渡す（D6）
 
-> **結果: 実装済み（2026-12-11）。** `src/lib/notion.ts` の `getNotionClient()` です。
+> **結果: [#134](https://github.com/yasudaProduct/neko-plant/pull/134) で develop にマージしました（2026-12-12）。** `src/lib/notion.ts` の `getNotionClient()` です。
 
 `new Client({ auth, fetch: (url, init) => fetch(url, init) })` にします（2.3.0 は `fetch` オプションに対応済み）。
 `node-fetch` は import 時に読み込まれますが、通信には使われなくなります。

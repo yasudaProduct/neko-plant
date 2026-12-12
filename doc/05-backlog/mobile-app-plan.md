@@ -20,8 +20,8 @@
 
 | # | 作業 | 詳細 | 状態 |
 | --- | --- | --- | --- |
-| 0 | 移行計画 Phase 0 の PoC。Prisma を 7.10.1 に固定したままでよいかも確認する | [移行計画](./cloudflare-migration-plan.md) の Phase 0 | Prisma 8 の確認は済み（7.10.1 で進める）。PoC は未着手 |
-| 1 | Vercel のまま入れる両対応の変更: 1-1 Prisma 7、1-2 `src/core/` を作り Server Actions の中身を移す、1-3 `after()`、1-4 Notion の fetch | 移行計画の Phase 1 | 1-1 に着手 |
+| 0 | 移行計画 Phase 0 の PoC。Prisma を 7.10.1 に固定したままでよいかも確認する | [移行計画](./cloudflare-migration-plan.md) の Phase 0 | Prisma 8 の確認は済み（7.10.1 で進める）。PoC は未着手。1-1 の生成物が Workers で動かないと分かったので、その分け方も PoC で決める（移行計画の P9） |
+| 1 | Vercel のまま入れる両対応の変更: 1-1 Prisma 7、1-2 `src/core/` を作り Server Actions の中身を移す、1-3 `after()`、1-4 Notion の fetch | 移行計画の Phase 1 | 1-1 は develop にマージ済み（[#131](https://github.com/yasudaProduct/neko-plant/pull/131)）。1-2〜1-4 は未着手 |
 | 2 | web の Cloudflare 移行 | 移行計画の Phase 2〜5 | 未着手 |
 | 3 | モノレポ化（npm workspaces）。まず `apps/web` と `packages/core` だけ作る。`apps/api` はフレームワークが決まってから | [api-plan.md §3](./api-plan.md#3-モノレポ化) | 未着手 |
 | 4 | ストア審査に必要な機能を web に先に入れる（1〜3 と並行してよい） | [§3](#3-ストア審査に必要な機能) | 未着手 |

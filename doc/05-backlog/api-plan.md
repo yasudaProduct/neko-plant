@@ -156,7 +156,8 @@ neko-plant/
 
 - Phase 1-2 で core の import を core の中だけに閉じておけば（ESLint のルールで保証する）、移動は機械的になる
 - web は core を **TypeScript のソースのまま**使う（`next.config.ts` の `transpilePackages`）。core 用のビルド工程は持たない
-- `prisma/schema.prisma` と Prisma の生成物の置き場（`packages/core` か、別の `packages/db` か）はこのときに決める。core が db の型に依存するので、core 側が第一候補
+- `prisma/schema.prisma` と Prisma の生成物の置き場（`packages/core` か、別の `packages/db` か）はこのときに決める。core が db の型に依存するので、core 側が第一候補。
+  生成物は Node.js 用と Workers 用の2つが要る見込みなので、移行計画の Phase 0 で決めた分け方に合わせる（[P9](./cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)）
 - CI（`pull_request.yml` / `playwright.yml`）のパス、Workers Builds のルートディレクトリ、`package-lock.json` の位置が変わる。
   `supabase-deploy.yml` は `supabase/` がルートに残るので変わらない
 - アプリ（Expo）から core のスキーマや定数を使う場合に備えて、**Prisma を読み込まない入口**（例: `@neko-plant/core/schemas`）を分ける。

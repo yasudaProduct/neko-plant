@@ -70,7 +70,7 @@ Cloudflare の制限値や料金は、この調査環境から公式ドキュメ
 | D3 | `next/image`（15ファイル） | Vercel の画像最適化。`formats: avif/webp`、Supabase Storage を `remotePatterns` で許可 | Cloudflare Images の `IMAGES` バインディングに置き換える（コード変更なし、設定のみ） | Phase 2 |
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
 | D5 | `src/lib/report-error.ts` | `void notify()`。レスポンスを返した後に Webhook を送る | **Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある**。Next.js の `after()` に載せ替える | Phase 1 |
-| D6 | `src/lib/notion.ts` | `@notionhq/client` 2.3.0（既定で `node-fetch` を使う） | `nodejs_compat` 下でも `node-fetch` が動くかは不確実。`fetch: globalThis.fetch` を渡して標準の fetch を使う | Phase 1 |
+| D6 | `src/lib/notion.ts` | `@notionhq/client` 2.3.0（既定で `node-fetch` を使う） | `nodejs_compat` 下でも `node-fetch` が動くかは不確実。標準の fetch を関数で包んで渡す（[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | Phase 1 |
 | D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。Phase 3 で nonce 付き CSP の動作を確認する | Phase 3 |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
 | D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`） | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える | Phase 2 |
@@ -273,8 +273,18 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
 
 #### 1-4. Notion クライアントに標準の fetch を渡す（D6）
 
-`new Client({ auth, fetch: globalThis.fetch })` にします（2.3.0 は `fetch` オプションに対応済み）。
+> **結果: 実装済み（2026-12-11）。** `src/lib/notion.ts` の `getNotionClient()` です。
+
+`new Client({ auth, fetch: (url, init) => fetch(url, init) })` にします（2.3.0 は `fetch` オプションに対応済み）。
 `node-fetch` は import 時に読み込まれますが、通信には使われなくなります。
+
+- **fetch をそのまま渡さず、関数で包みます。** Notion クライアントは fetch を自分自身を `this` にして呼びます（`fetch.call(client, ...)`）。
+  Workers の fetch は `this` が違うと `Illegal invocation` で失敗するため、当初の案（`fetch: globalThis.fetch`）のままだと Workers で
+  動きません（ローカルの workerd で、同じ呼び方を再現して確認）
+- **Next.js のキャッシュの扱いは変わりません。** Notion への通信はすべて `unstable_cache` の中で行います。Next.js の fetch は、この中では
+  個別にキャッシュせず、ページを動的にもしません（Next.js 15.5.28 のコードで確認）。`next build` の出力でも、`/sitemap.xml` は
+  今までどおり1時間ごとの再生成で、`/news` の扱いも変わっていません
+- `node-fetch` が Workers で読み込めるかは、Phase 0 の PoC のビルドで確かめます
 
 ### Phase 2: Cloudflare 側の環境構築（1日）
 

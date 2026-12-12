@@ -10,7 +10,7 @@
 | フレームワーク | Next.js 15（App Router / Turbopack） |
 | 言語 | TypeScript |
 | DB | PostgreSQL（Supabase ホスティング） |
-| ORM | Prisma（読み書き）※スキーマの正はマイグレーションSQL |
+| ORM | Prisma 7 + `@prisma/adapter-pg`（node-postgres で接続。読み書き）※スキーマの正はマイグレーションSQL。構成は [database.md](../04-operations/database.md#prisma-の構成) |
 | 認証 | Supabase Auth（Google OAuth / メール・パスワード） |
 | ストレージ | Supabase Storage |
 | UI | Tailwind CSS + shadcn/ui |
@@ -108,6 +108,7 @@ src/
 ├── hooks/        カスタムフック
 ├── lib/          ユーティリティ・外部サービス連携
 │   └── supabase/ Supabase クライアント（client / server / middleware）
+├── generated/    prisma generate の生成物（Prisma Client。コミットしない）
 ├── types/        型定義
 └── __test__/     Vitest ユニットテスト
 ```

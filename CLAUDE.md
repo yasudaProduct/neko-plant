@@ -50,7 +50,7 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 
 ### 技術スタック
 - **フレームワーク**: Next.js 15 with App Router and Turbopack
-- **データベース**: PostgreSQL with Prisma ORM
+- **データベース**: PostgreSQL with Prisma ORM 7（`@prisma/adapter-pg` = node-postgres で接続。生成物は `src/generated/prisma`）
 - **認証**: Supabase Auth with Google OAuth
 - **UI**: Tailwind CSS + shadcn/ui components
 - **テスト**: Vitest (unit) + Playwright (E2E) + pgTAP (RLS)
@@ -93,6 +93,11 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 ```
 
 **禁止: `prisma db push` / `prisma migrate`**（マイグレーションを迂回してドリフトの原因になる）
+
+**Prisma 7 の決まりごと。** `schema.prisma` のうち先頭の `generator` / `datasource` ブロックだけは手で管理する（`db pull` は中身を保つがコメントは消す）。
+`prisma` / `@prisma/client` / `@prisma/adapter-pg` は `^` を付けずに同じ版に固定し、`latest` では入れない（8 系の RC を指している）。
+型は `@/generated/prisma/client` から import する。DB 接続の TLS などは `src/lib/pg-pool-options.ts` で Prisma 6 と同じ動きに揃えている。
+→ [doc/04-operations/database.md#prisma-の構成](./doc/04-operations/database.md#prisma-の構成)
 
 新規テーブルには同じマイグレーション内で原則 `ENABLE ROW LEVEL SECURITY` を設定する（意図的に無効のままにする場合は理由をPRに明記）。
 

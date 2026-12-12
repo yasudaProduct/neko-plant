@@ -58,7 +58,8 @@ alwaysApply: true
 ## データベース
 
 - データベースにはsupabaseを使用しています。supabase上のプロジェクトは"neko-plant"です。
-- **スキーマの正は `supabase/migrations/*.sql`。** `prisma/schema.prisma` は `prisma db pull` で生成する成果物であり手で編集しない
+- **スキーマの正は `supabase/migrations/*.sql`。** `prisma/schema.prisma` は `prisma db pull` で生成する成果物であり手で編集しない（例外は先頭の `generator` / `datasource` ブロックだけ）
+- Prisma の型は `@/generated/prisma/client` から import する。Prisma の3パッケージは同じ版に固定する
 - **`prisma db push` / `prisma migrate` は使わない**
 - 新規テーブルには原則 `ENABLE ROW LEVEL SECURITY` を設定し、`supabase/tests/01_rls_structure.sql` も更新する
 - supabaseへは本番環境へMCP接続で操作できます。**supabaseの本番環境への変更操作は事前確認なしに行わないでください。**

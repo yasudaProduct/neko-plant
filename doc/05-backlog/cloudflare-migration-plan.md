@@ -258,9 +258,16 @@ Workers 用の経路は Phase 2-3 で足します。
 
 #### 1-3. `reportError` の通知を `after()` に載せる（D5）
 
-`void notify(...)` を Next.js の `after(() => notify(...))` に置き換えます。`after()` はリクエストの外（ビルド時の sitemap 生成など）では
-例外を投げるので、`try/catch` で囲んで、失敗したら今と同じ `void notify()` にします。
+> **結果: 実装済み（2026-12-11）。** 今の動きは [monitoring.md の「使い方」](../04-operations/monitoring.md#使い方) が正です。
+
+`void notify(...)` を Next.js の `after(() => notify(...))` に置き換えます。`after()` が例外を投げるのは、リクエストの外（Vitest や tsx のスクリプト）と、
+実行環境が `waitUntil` を用意していないときです。そのときは `try/catch` で受けて、今と同じ `void notify()` にします。
 「例外を投げない」「`await` させない」という今の設計上の制約はそのまま守れます。
+
+- ビルド時の sitemap の事前生成でも `after()` は使え、ページの生成が終わった後に通知が送られます
+  （当初この節に「ビルド時は例外を投げる」と書いていたのは誤りでした。Next.js 15.5.28 のコードで確認）
+- `next start`・Vercel・OpenNext は、どれも `waitUntil` を Next.js に渡します。OpenNext は Workers の `waitUntil` を渡すので、
+  Workers でもこのまま効きます（`@opennextjs/cloudflare` 1.20.20 が使う `@opennextjs/aws` 4.2.2 のコードで確認）
 
 Vercel でも、レスポンスを返した後の処理は保証されていないので、これは今ある潜在的な不具合の修正でもあります。
 

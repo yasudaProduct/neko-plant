@@ -92,6 +92,13 @@ CVE が採番されていないアドバイザリは `npm audit` の参照デー
 [vercel/next.js の Security Advisories](https://github.com/vercel/next.js/security/advisories) を直接確認し、
 15.5 系のバックポート（npm の `backport` タグ）に追従する。
 
+`npm audit` に載っていても、high 未満なら `security` ジョブは落ちない。
+2026-11-03 の 15.5.29 で直った3件（GHSA-7qx7-33qx-rqx2、GHSA-f3mh-rxg3-f5g2、GHSA-pc58-hwjq-p385。いずれも moderate）がその例で、
+15.5.28 のままでも CI は緑だった。
+
+Next.js 15 のセキュリティリリースは **2027-01-31 まで**の予定（[Support Policy](https://nextjs.org/support-policy)。
+当初の 2026-10-21 から延長された）。2027-02 以降は 15 系に修正が出ない。
+
 `package.json` の `overrides.sharp` は、Next.js 15.5 系が修正前の `sharp` も許容するため、
 画像最適化で使う `sharp` を修正版以上に固定する目的で置いている
 （`^0.35.5`: librsvg の脆弱性 CVE-2026-96889 / GHSA-wq5f-xc86-pv6w の修正版）。

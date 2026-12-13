@@ -157,7 +157,8 @@ neko-plant/
 - Phase 1-2 で core の import を core の中だけに閉じておけば（ESLint のルールで保証する）、移動は機械的になる
 - web は core を **TypeScript のソースのまま**使う（`next.config.ts` の `transpilePackages`）。core 用のビルド工程は持たない
 - `prisma/schema.prisma` と Prisma の生成物の置き場（`packages/core` か、別の `packages/db` か）はこのときに決める。core が db の型に依存するので、core 側が第一候補。
-  生成物は Node.js 用と Workers 用の2つが要る見込みなので、移行計画の Phase 0 で決めた分け方に合わせる（[P9](./cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)）
+  生成物は、移行計画の Phase 0 で決めた分け方に合わせる（[P9](./cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)。
+  web と API は Workers 用の生成物1つを使い、Node.js 用の生成物は tsx と Playwright から DB に触るスクリプトだけが使う）
 - CI（`pull_request.yml` / `playwright.yml`）のパス、Workers Builds のルートディレクトリ、`package-lock.json` の位置が変わる。
   `supabase-deploy.yml` は `supabase/` がルートに残るので変わらない
 - アプリ（Expo）から core のスキーマや定数を使う場合に備えて、**Prisma を読み込まない入口**（例: `@neko-plant/core/schemas`）を分ける。
@@ -185,9 +186,19 @@ neko-plant/
 一覧に元画像（長辺 2048px）をそのまま出すと、通信量と表示の速さで不利です。
 
 - Supabase の画像変換は **Pro プラン以上**が必要
-- **Cloudflare の画像変換**（Supabase Storage の公開 URL を元画像にして、幅と形式を指定して返す）を、移行計画の Phase 0（P8）で検討する。
-  確かめること: 料金、変換を自分の Storage の画像だけに限れるか（任意の URL の変換に使われないか）、キャッシュの効き方
-- web の `next/image` も Phase 2 で Cloudflare Images（`IMAGES` バインディング）に移るので、課金の枠を合わせて見積もる（移行計画の P2）
+- **Cloudflare の画像変換**（Supabase Storage の公開 URL を元画像にして、幅と形式を指定して返す）は使える。
+  移行計画の Phase 0（P8）で、公式ドキュメントで確かめた結果（2026-12-12）は次のとおり
+  - **料金**: ユニークな変換が月 5,000 件まで無料で、超えると 1,000 件ごとに $0.50。元画像と変換パラメータの組み合わせを月に1回と数え、
+    `format` と `quality` の違いは数えない。Cloudflare の外にある画像も同じ数え方
+  - **変換元の制限**: 既定では同じゾーンの画像しか変換しないので、Supabase Storage を許可リスト（ゾーンの設定か、Worker の
+    `images.url_transformations.allowed_origins`）に足す。**許可リストが効くのは `/cdn-cgi/image/` の URL だけ**で、Images バインディングと
+    `cf.image` には効かない。API の Worker でそれらを使うなら、元画像のホスト名とパスをコードで確かめる。
+    また、許可した元画像がリダイレクトすると、その先が許可していない場所でも変換される
+  - **キャッシュ**: URL での変換結果は元画像のキャッシュ設定に従い、最短でも1時間キャッシュされる。**Images バインディングの応答は自動ではキャッシュされない**
+  - **無料枠を超えたとき**: 無料のまま 5,000 件を超えると、新しい変換はエラー（9422）になる。元画像が別のゾーン（Supabase）にあるので、
+    `onerror=redirect` で元画像に逃がすこともできない
+- web の `next/image` も Phase 2 で Cloudflare Images（`IMAGES` バインディング）に移るので、課金の枠は web と合わせて見積もる（移行計画の P2）
+- どの形で配るか（`/cdn-cgi/image/` の URL か、API の Worker でのバインディングか）は API v1 で決める（[§8](#8-決めること) の A8）
 
 ## 5. 認証
 
@@ -286,3 +297,4 @@ Sign in with Apple は web とアプリの両方に追加します（[mobile-app
 | A5 | Prisma の schema と生成物の置き場（`packages/core` / `packages/db`） | モノレポ化のとき |
 | A6 | レート制限の方式（Workers の機能を使うか、DB で数えるか）と対象 | API v1 |
 | A7 | JWT の検証に使うライブラリ | A1 と一緒 |
+| A8 | アプリ用の縮小画像の配り方（`/cdn-cgi/image/` の URL か、API の Worker での Images バインディングか）と、変換元の制限・キャッシュの方法（[§4](#4-画像)） | API v1 |

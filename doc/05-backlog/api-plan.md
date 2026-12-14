@@ -158,7 +158,8 @@ neko-plant/
 - web は core を **TypeScript のソースのまま**使う（`next.config.ts` の `transpilePackages`）。core 用のビルド工程は持たない
 - `prisma/schema.prisma` と Prisma の生成物の置き場（`packages/core` か、別の `packages/db` か）はこのときに決める。core が db の型に依存するので、core 側が第一候補。
   生成物は、移行計画の Phase 0 で決めた分け方に合わせる（[P9](./cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)。
-  web と API は Workers 用の生成物1つを使い、Node.js 用の生成物は tsx と Playwright から DB に触るスクリプトだけが使う）
+  生成物は動く環境に合わせる。web は Workers 用のビルドのときだけ Workers 用の生成物に差し替え、開発とテストは Node.js 用を使う。
+  API の Worker は Workers 用の生成物だけを使う）
 - CI（`pull_request.yml` / `playwright.yml`）のパス、Workers Builds のルートディレクトリ、`package-lock.json` の位置が変わる。
   `supabase-deploy.yml` は `supabase/` がルートに残るので変わらない
 - アプリ（Expo）から core のスキーマや定数を使う場合に備えて、**Prisma を読み込まない入口**（例: `@neko-plant/core/schemas`）を分ける。

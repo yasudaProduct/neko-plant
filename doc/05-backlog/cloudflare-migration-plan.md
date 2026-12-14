@@ -26,13 +26,13 @@
 
 ### 今回やらないこと
 
-- Next.js 16 への更新（OpenNext は 15.5 系と 16.4.5 以上の両方をサポートしているので、移行後に別で行う）。
-  **ただし Next.js 15 のセキュリティ修正は 2027-01-31 まで**（[Support Policy](https://nextjs.org/support-policy)）なので、
-  移行がそれより後にずれ込むと 15 のまま修正が出なくなる。16 に上げるのを移行の前にするか後にするかは、別に判断する（2026-12 に調査中）
 - 投稿画像の R2 への移行、DB の D1 化
 - middleware を Node.js ランタイム（`runtime: "nodejs"`）に変えること。OpenNext ではこれが実験扱いのため、今の Edge middleware のまま移す
 - API の Worker、モノレポ化（npm workspaces）、Expo アプリ。どれも本書の移行が終わってから進める（[api-plan.md](./api-plan.md)・[mobile-app-plan.md](./mobile-app-plan.md)）。
   ただし業務ロジックを `src/core/` に切り出す作業は、Vercel のまま進められるので Phase 1-2 に含める
+
+当初はここに「Next.js 16 への更新（移行後に別で行う）」も入れていましたが、**移行の前に Vercel のまま 16 に上げる**ことにしました
+（2026-12-13。[1-5](#1-5-nextjs-16-に上げるd9)。理由は下の「2026-12-13 の再確認」）。
 
 ### 調査時点の前提（2026-10-24）
 
@@ -63,11 +63,24 @@
 | 項目 | 値 | 確認方法 |
 | --- | --- | --- |
 | `@opennextjs/cloudflare` | **1.21.0**。peer は `next >=15.5.29 <16 \|\| >=16.4.5`、`wrangler ^4.160.1` | npm |
-| 本リポジトリの Next.js | 15.5.28 は**アダプタの対象から外れた**。2026-11 のセキュリティリリースの 15.5.29 に上げる（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)） | 同上 |
-| Next.js 15 で Prisma 7 を使うときのビルド | **`next build --turbopack` が必要**。webpack は Workers 用の生成物が読み込む `query_compiler_fast_bg.wasm?module` を扱えない | PoC（[P9](#prisma-の生成物について2026-12-11-に確認)）。OpenNext のドキュメントにも同じ記載 |
+| 本リポジトリの Next.js | 15.5.28 は**アダプタの対象から外れた**。2026-11 のセキュリティリリースの 15.5.29 に上げた（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)。2026-12-13 に develop にマージ） | 同上 |
+| Workers 用の Prisma の生成物を使うビルド | **Turbopack が必要**（Next.js 15 では `next build --turbopack`）。webpack は Workers 用の生成物が読み込む `query_compiler_fast_bg.wasm?module` を扱えない | PoC（[P9](#prisma-の生成物について2026-12-11-に確認)）。OpenNext のドキュメントにも同じ記載 |
 | Next.js 15 のサポート | セキュリティ修正は **2027-01-31 まで**（当初の 2026-10-21 から延長された） | [Support Policy](https://nextjs.org/support-policy) |
 
 Cloudflare の制限値と料金は、2026-12-12 に公式ドキュメントで確かめました（[Phase 0 の結果](#phase-0-の結果2026-12-12)）。
+
+**2026-12-13 の再確認**（Next.js 16 の調査）
+
+| 項目 | 値 | 確認方法 |
+| --- | --- | --- |
+| Next.js の版 | `latest` は **16.5.1**（2026-12-07 公開）、`backport` は 15.5.29、`canary` は 16.6.0-canary.17 | npm dist-tags |
+| セキュリティリリース | 2026-11 の分は 16.4.5（Active LTS）と 15.5.29（Maintenance LTS）に出た。**2026-12-15 に high 8 件のリリースが予告されていて、16.5 系に出る**。15.5 系に出るかは書かれていない | Next.js のブログ |
+| Next.js 16 と Workers 用の Prisma の生成物 | **Turbopack の不具合で、デプロイ用のファイルに node_modules 全体が入る**。Vercel にはデプロイできなくなる見込み（[P9](#prisma-の生成物について2026-12-11-に確認)） | PoC |
+| Next.js 16 と今の Node.js 用の生成物 | 問題なし。ビルド・型チェック・Vitest・主要ページ・Server Action が動いた | 検証用のブランチ |
+
+**判断: Next.js 16 には、移行の前に Vercel のまま上げる**（[1-5](#1-5-nextjs-16-に上げるd9)）。
+Workers への移行（Phase 2〜4）が 2027-01-31 より前に終わる見込みは低く、移行の後に上げる計画のままだと、15 のままセキュリティ修正が出なくなる期間ができます。
+16.5 系に上がっていれば、2026-12-15 の修正もすぐに当てられます。Vercel のビルドは今の Node.js 用の生成物のままなので、上の Turbopack の不具合は起きません。
 
 ## 2. Vercel 依存の棚卸し
 
@@ -76,14 +89,14 @@ Cloudflare の制限値と料金は、2026-12-12 に公式ドキュメントで�
 | # | 箇所 | 現状 | Cloudflare での問題 / 扱い | 対応 |
 | --- | --- | --- | --- | --- |
 | D1 | `src/lib/prisma.ts` | モジュールスコープの `PrismaClient` シングルトン（Rust エンジン） | **Workers ではリクエストをまたいでソケットを使い回せない**。リクエストごとにクライアントを作り、driver adapter（`pg`）経由で Hyperdrive に繋ぐ必要がある | Phase 1・2 |
-| D2 | `prisma/schema.prisma` の generator | 1-1 で Prisma 7 の `prisma-client` に変更済み。`runtime` は既定の `nodejs` | **今の生成物は Workers で動かない**（クエリコンパイラの Wasm を実行時にコンパイルするため）。PoC の結果、**アプリは Workers 用の生成物（`runtime = "cloudflare"`）だけを使い、Node.js 用の生成物は tsx と Playwright のためだけに残す**と決めた。Workers 用の生成物も、Turbopack でビルドすれば Node.js で動く（[P9](#prisma-の生成物について2026-12-11-に確認)） | Phase 1（1-6） |
+| D2 | `prisma/schema.prisma` の generator | 1-1 で Prisma 7 の `prisma-client` に変更済み。`runtime` は既定の `nodejs` | **今の生成物は Workers で動かない**（クエリコンパイラの Wasm を実行時にコンパイルするため）。**Workers 用のビルドのときだけ、Workers 用の生成物（`runtime = "cloudflare"`）に差し替える**と決めた。Vercel・開発・テストは今の Node.js 用の生成物のまま（[P9](#prisma-の生成物について2026-12-11-に確認)。2026-12-13 に案B から変更） | Phase 2（2-3） |
 | D3 | `next/image`（15ファイル） | Vercel の画像最適化。`formats: avif/webp`、Supabase Storage を `remotePatterns` で許可 | Cloudflare Images の `IMAGES` バインディングに置き換える（コード変更なし、設定のみ）。**バインディングの応答は自動ではキャッシュされない**ので、同じ画像を毎回変換しないようにキャッシュの仕方を決める（P2・P8） | Phase 2 |
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
 | D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。Workers で通知が届くかは V12 で確かめる | Phase 3 |
 | D6 | `src/lib/notion.ts` | 1-4 で通信を標準の fetch に変更済み（`@notionhq/client` 2.3.0。fetch は関数で包んで渡す。[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | 通信には `node-fetch` を使わなくなったが、Notion クライアントが読み込み時に `require` する。**PoC で問題ないことを確かめた**（Worker の上で、読み込みも、包んだ fetch での送信も動いた） | 済み |
 | D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。Phase 3 で nonce 付き CSP の動作を確認する | Phase 3 |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
-| D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`）。ビルドは webpack | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える。Next.js 15 では **Turbopack でのビルドが必要**（D2）なので、Vercel のビルドも先に切り替える | Phase 1（1-5）・2 |
+| D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`）。ビルドは webpack | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える。Workers 用の生成物は **Turbopack でないとビルドできない**（D2）。Next.js 16 では Turbopack が既定のビルドになるので、16 に上げれば Vercel のビルドも同じ Turbopack になる | Phase 1（1-5）・2 |
 | D10 | デプロイ | Vercel の Git 連携（main → 本番、その他 → プレビュー） | Workers Builds（Cloudflare の Git 連携）か GitHub Actions に置き換える | Phase 2 |
 | D11 | 環境変数 | Vercel のプロジェクト設定 | ビルド時の変数と実行時のシークレットに分けて登録する（[§5](#5-環境変数の置き場)） | Phase 2 |
 | D12 | ログ | Vercel のログ（`reportError` の構造化 JSON） | Workers Logs（`observability.enabled`）と `wrangler tail` | Phase 2 |
@@ -136,6 +149,7 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 
 > **結果: 2026-12-12 に PoC を行い、Go の条件をすべて満たしたので移行を進めます。** 結果は「[Phase 0 の結果](#phase-0-の結果2026-12-12)」に、
 > Prisma の生成物の分け方（P9）は「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」にまとめています。
+> P9 は、翌日（2026-12-13）の Next.js 16 の調査で当初の案B が成り立たないと分かり、差し替え案に変えました。
 > P3・P4・P5 は、ダッシュボードで確かめる項目が残っています。
 
 本番には何も変更を加えません。結果次第で、移行するかどうかをここで判断します。
@@ -189,7 +203,7 @@ PoC は、Next.js 15.5.29（[#137](https://github.com/yasudaProduct/neko-plant/p
 | P6 | 下の表。この調査環境は米国にあり（Cloudflare の `ORD`、Vercel のエッジは `cle1`）、東京の Function まで往復しているので、**日本からの値ではない**。日本からの基準値は Phase 3 の前に取り直す |
 | P7 | 2026-12-06 に確認済み（7.10.1 で進める） |
 | P8 | **使える**。Cloudflare の外にある画像（Supabase Storage の公開 URL）も変換でき、料金は P2 と同じ数え方。ただし、変換元を絞る許可リストは `/cdn-cgi/image/` の URL にしか効かない。詳しくは [api-plan.md の §4](./api-plan.md#4-画像) |
-| P9 | **アプリは Workers 用の生成物1つにする（案B）と決めた**。「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」 |
+| P9 | **Workers 用のビルドのときだけ、Workers 用の生成物に差し替える**と決めた。この日はアプリ全体で Workers 用の生成物を使う案B に決めたが、翌日に Next.js 16 では成り立たないと分かって変えた。「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」 |
 
 **P6: 本番の TTFB**（2026-12-12、米国から。各ページ7回の中央値と、最小〜最大）
 
@@ -254,30 +268,82 @@ API の Worker も同じ生成物の問題を抱えるので、ここで決め�
 | generator を2つ書く案で、Worker が大きくなるか | **大きくなる**。非圧縮 20.0 MiB / gzip 5.2 MiB（1つの場合は 14.9 MiB / 3.5 MiB）。使わない方の Node.js 用の生成物（base64 版の Wasm）も Worker に入る |
 | 2つの生成物で、エラーのクラスが同じか | **同じ**。どちらも `@prisma/client-runtime-utils` のクラスを使うので、`plant-action.ts` の `instanceof Prisma.PrismaClientKnownRequestError` は、どちらの生成物から投げられても効く |
 
-**判断: アプリは Workers 用の生成物1つにする（案B）。** generator は次の2つにします。
+**2026-12-12 の判断（のちに変更）**: アプリ全体で Workers 用の生成物を1つだけ使う**案B** に決めました。
+Worker が gzip で 1.7 MiB 小さく、実行環境で切り替える処理も要らないためです。当初の2つ目の候補（ビルドの種類で読み込む先を差し替える）で
+心配していた「ビルド中の sitemap の事前生成が失敗する」は、Turbopack でビルドすれば起きないと分かりましたが、案B のほうが単純なので選びませんでした。
+Vercel のビルドを Turbopack にして、Vercel の本番で Workers 用の生成物を先に動かしてから移る計画でした。
+
+**Next.js 16 で分かったこと（2026-12-13）**
+
+Next.js 16.3 で、Turbopack が Wasm を読み込む処理（`[turbopack-wasm]/node/loadWasm.ts`）が、アプリのコードと一緒にバンドルされるようになりました
+（OpenNext のコードのコメントに記載）。この処理はファイルを `resolve(__turbopack_runtime_root__, chunkPath)` で開くため、
+Turbopack のファイルの追跡が「node_modules のどのファイルも読みうる」と判断し、node_modules 全体を取り込みます
+（ビルドでは「`The file pattern ... matches 74916 files`」という警告が出る）。この追跡の結果（`.nft.json`）は、Vercel と OpenNext が
+デプロイに含めるファイルを決めるのに使います。**Wasm を読み込む Workers 用の生成物を使ったときだけ起きます。**
+
+| 組み合わせ | 1ページの `.nft.json` | Worker |
+| --- | --- | --- |
+| Next.js 15.5.29 + Workers 用の生成物（案B） | 起きない | 非圧縮 14.9 MiB |
+| Next.js 16.5.1 + 今の Node.js 用の生成物 | 227 ファイル | （Workers では動かない） |
+| Next.js 16.5.1 + Workers 用の生成物（案B） | **37,523 ファイル、約 1.5 GB** | **非圧縮 58.2 MiB**（上限 64 MiB）/ gzip 18.8 MiB |
+| Next.js 16.6.0-canary.17 + Workers 用の生成物 | 38,000 ファイル（直っていない） | 測っていない |
+
+- **Vercel**: Function の上限（非圧縮 250 MB）を大きく超えるので、デプロイできない見込み（Vercel では試していない。試すには検証用のブランチを push する必要があるため）
+- **Workers**: OpenNext は、追跡に入った `.wasm` をすべて Worker に入れる（`loadWasmChunk`）。そのため pglite（8.3 MB）など 25 個の Wasm が入る。
+  また、追跡に入った `@vercel/og` を見て「OG 画像を使っている」と判断し、そのライブラリと Wasm も入れる
+- 16.3 以降は同じ作りなので、OpenNext の対象の 16 系（16.4.5 以上）はすべて該当する見込み（確かめたのは 16.5.1 と 16.6.0-canary.17）。
+  Next.js への同じ不具合の報告は見つからなかった（2026-12-13 に検索）
+
+Next.js 15 のセキュリティ修正は 2027-01-31 で終わり、移行の前に Vercel のまま 16 に上げることにしたので（[§1 の再確認](#調査時点の前提2026-10-24)）、
+**案B は成り立たなくなりました**。
+
+**回避策を試した結果**（2026-12-13、Next.js 16.5.1）
+
+| 試したこと | 結果 |
+| --- | --- |
+| `next.config.ts` の `outputFileTracingExcludes` で、`node_modules/**/*.wasm` と `node_modules/next/dist/compiled/@vercel/og/**` を追跡から外す | Worker は非圧縮 13.2 MiB / gzip 3.2 MiB（Next.js 15 のときより小さい）。`preview` で主要ページ・`/news`・`/sitemap.xml`・`/api/health` の9つの URL が 200 を返し（sitemap は DB から 26 件）、Server Action も動いた。起動の CPU 時間はローカルで約 280 ms。**ただし `.nft.json` は約 1.5 GB のままで、Vercel の問題は解決しない** |
+| 上に加えて、**Workers 用のビルドのときだけ** `turbopack.resolveAlias` で `@/generated/prisma/client` を Workers 用の生成物に向ける（Vercel 向けのビルドは今の Node.js 用のまま） | Vercel 向けのビルドは1ページ 227 ファイルで、警告も出ない。Workers 向けは非圧縮 13.2 MiB / gzip 3.2 MiB で、同じ9つの URL と Server Action がすべて動いた。なお `src/lib/prisma.ts` の相対パスの import（`../generated/prisma/client`）には別名が効かず、Node.js 用の生成物も Worker に入った（18.2 MiB）。`@/` に書き換えると入らなくなった |
+
+**判断（2026-12-13）: Workers 用のビルドのときだけ、Workers 用の生成物に差し替える。** generator は次の2つにします。
 
 | generator | `runtime` | 出力先 | 使う場所 |
 | --- | --- | --- | --- |
-| `client` | `cloudflare` | `src/generated/prisma`（今と同じ。import 先も変わらない） | アプリ全体（Vercel・Workers・`next dev`・Vitest） |
-| Node.js 用 | `nodejs` | 別の場所（例: `src/generated/prisma-node`） | tsx と Playwright から DB に触る `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` だけ |
+| `client` | `nodejs`（今と同じ） | `src/generated/prisma`（今と同じ） | Vercel、`next dev`、Vitest、E2E（シードと Playwright を含む） |
+| Workers 用 | `cloudflare` | 別の場所（例: `src/generated/prisma-workers`） | Workers 用のビルド（`opennextjs-cloudflare build`）だけ。`next.config.ts` の別名で差し替える |
 
-- Worker が gzip で 1.7 MiB 小さく、起動時間に効く
-- アプリのコードが読み込む生成物が1つなので、実行環境で切り替える処理が要らない
-- 2つ書く案でも、アプリが Workers 用の生成物を読み込む以上、webpack ではビルドできない。どちらの案でも Turbopack への切り替えが要るので、2つ書く利点が残らない
+理由:
 
-当初の2つ目の候補（ビルドの種類で読み込む先を差し替える）で心配していた「ビルド中の sitemap の事前生成が失敗する」は、Turbopack でビルドすれば起きません。
-Vercel のビルドを Turbopack にする変更と、アプリの生成物を切り替える変更は Phase 1 で入れ、Vercel の本番で確かめてから Phase 2 に進みます
-（[1-5](#1-5-ビルドを-turbopack-に切り替えるd9)・[1-6](#1-6-アプリの-prisma-の生成物を-workers-用にするd2)）。
+- **生成物は、動く環境に合ったものを使うのが筋。** Prisma の `runtime` は、生成物を動かす環境を指定する設定です。
+  Workers 用の生成物を Node.js（Vercel・`next dev`）で動かすのは Prisma が想定した使い方ではなく、案B は Turbopack の内部の作り
+  （Wasm をファイルとして同梱し、Node.js で読み込む処理）にたまたま乗っていただけでした。16.3 でその作りが変わって壊れたのは、その危うさの表れです
+- **どの生成物を使うかは、アプリの入口の1か所で決める。** core（[1-2](#1-2-srccore-を作りserver-actions-の中身を移すd1)）は db を引数で受け取るので、
+  どの生成物から作られたかを知りません。差し替えは、入口（`src/lib/prisma.ts`）で「動く環境に合った db を作る」ことをビルド時に決めるだけで、core の設計と一致します。
+  Vercel をやめた後は、本番は Workers 用だけになり、Node.js 用は開発とテストだけに残ります。API の Worker は Workers 用の生成物だけを使えば済みます
+- **generator を2つ書いて実行時に選ぶ案より良い。** 使わない方の生成物が Worker に入らず、起動時間に響かない
+- Next.js 15 に留まる案（2027-01-31 でセキュリティ修正が終わる）と、Next.js の修正を待つ案（いつ直るか分からない）は選ばない
 
-### Phase 1: Vercel のまま入れる「両対応」の変更（4〜7日、PR を分ける）
+弱点と、一緒に行うこと:
+
+- 本番（Workers 用の生成物）と CI（Node.js 用）で中身が違う。ただ案B でも CI は Node.js の上で動かしていて、本番の workerd とは別物でした。
+  どちらの案でも、**CI で OpenNext のビルドを workerd の上で動かして確かめる**べきなので、Phase 3 の「[CI への追加](#ci-への追加)」で入れます
+- 追跡の除外は Workers 用のビルドだけに限り、理由と元の不具合をコードのコメントに書く。Next.js に報告し、直ったら外す。
+  サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す（今は使っていないことを確かめた）
+- **Worker の大きさを CI で確かめる。** 今回は手で測って気づいたので、同じことが起きたら CI で止まるようにする（「CI への追加」）
+
+差し替えは Workers 用のビルドにしか影響しないので、当初 Phase 1 に置いた「1-6. アプリの Prisma の生成物を Workers 用にする」は、
+Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel で先に確かめる意味もなくなりました。
+
+### Phase 1: Vercel のまま入れる「両対応」の変更（5〜9日、PR を分ける）
 
 すべて **Vercel 上でも動く変更**です。1つずつ本番に出して、問題がないことを確認してから次へ進みます。
 
 1-1 を最初に行います。1-2 は core の型が Prisma 7 の生成物に依存するので 1-1 の後にし、変更が大きいのでドメインごとに PR を分けます。
 1-3 と 1-4 は小さく独立しているので、どこで入れてもかまいません。
-1-5 と 1-6 は Phase 0 の PoC の結果で足したものです。どちらも小さく PoC で確かめた変更なので、1-2 より先に 1-5 → 1-6 の順で行います。
+1-5（Next.js 16 への更新）は、Phase 0 の PoC と Next.js 16 の調査の結果で足したものです。Next.js 15 のセキュリティ修正が 2027-01-31 で終わるので、1-2 より先に行います。
+当初ここにあった 1-6（アプリの Prisma の生成物を Workers 用にする）は、Workers 用のビルドだけの変更になったので Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました（[P9](#prisma-の生成物について2026-12-11-に確認)）。
 
 > **進み具合**: 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
+> Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージしました（2026-12-13）。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -336,7 +402,7 @@ Workers 用の経路は Phase 2-3 で足します。
 | 1-2e | 管理（`admin/actions.ts`、`/admin` のページ）、残りの Prisma の直接呼び出し（`sitemap.ts`、`api/health`）。`src/lib/prisma.ts` の default export を削除する |
 
 - 移行中は `src/lib/prisma.ts` の default export（シングルトン）と `getPrisma()` を並べて残し、1-2e で default export を消す。
-  `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` は、1-6 で Node.js 用の生成物を使う別のモジュールに移っているので、ここでは触らない
+  `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` も default export を使っているので、1-2e で `getPrisma()` に移す（Node.js の経路を通る）
 - 業務ロジックではない `api/health` の `SELECT 1` と、sitemap の一覧取得は web に残してよい（`getPrisma()` を使う）
 - 外部サービスを呼ぶ処理（投稿削除と退会での Storage の削除、AI 判定の API 呼び出し、Notion）と `revalidatePath` は web 側に残す。
   core は「消すべき画像のパス」「再検証が必要な植物 ID と `alias_id`」などを戻り値で返す
@@ -376,32 +442,34 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
   今までどおり1時間ごとの再生成で、`/news` の扱いも変わっていません
 - `node-fetch` を読み込んでも Workers で問題ないことは、Phase 0 の PoC で確かめました（D6）
 
-#### 1-5. ビルドを Turbopack に切り替える（D9）
+#### 1-5. Next.js 16 に上げる（D9）
 
-`package.json` の `build` と `vercel-build` を `next build --turbopack` にします。Workers 用の Prisma の生成物（1-6）を
-webpack はビルドできないので、Vercel のビルドも先に Turbopack に揃えます。開発（`npm run dev`）と E2E（Playwright が `npm run dev` を起動する）は既に Turbopack です。
+Next.js を 16.5 系に上げます（2026-12-15 のセキュリティリリースが出たら、その版にします）。16 では Turbopack が既定のビルドになるので、
+当初の「ビルドを Turbopack に切り替える」はこの項目に含めます。Vercel 向けのビルドは今の Node.js 用の生成物のままなので、
+[P9](#prisma-の生成物について2026-12-11-に確認) の Turbopack の不具合は起きません。単独の PR にし、方針は PR の前にあらためて確認します。
 
-- Next.js 15.5 では、Turbopack でのビルドは **beta**（16 で標準になった）。単独の PR にして、Vercel の本番で問題がないことを確かめてから 1-6 に進む
-- `next.config.ts` に webpack の設定は無いので、設定の移し替えは要らない
-- CI の build ジョブ（`pull_request.yml`）も `npm run build` を使うので、一緒に Turbopack になる
-- **確認**: CI が通ること。ビルドの出力で、ページごとの扱い（`○` / `ƒ`、sitemap の再生成の間隔）が webpack のときと変わらないこと。
+**主な変更**（2026-12-13 に検証用のブランチで確かめた）
+
+| 項目 | 変更 |
+| --- | --- |
+| パッケージ | `next` と `eslint-config-next` を 16 系に、`eslint` を 8 から 9 に上げる（eslint-config-next 16 が ESLint 9 を要求する。10 はプラグインが未対応）。`npm audit` の moderate 11 件は 0 件になる |
+| lint | `next lint` が廃止されたので、`"lint": "eslint src"` にする（今の `next lint` と、CI の `src/**/*.{ts,tsx}` と同じ範囲）。`.eslintrc.json` は `eslint.config.mjs` に移す |
+| 新しい lint ルール | `react-hooks/set-state-in-effect` で3件がエラーになる（`src/app/posts/new/PhotoPlantSection.tsx`・`src/app/posts/new/PostFlow.tsx`・`src/components/ui/carousel.tsx`）。この PR では warn にして動きを変えず、直すのは別の PR にする |
+| ビルド | 既定が Turbopack になる。検証用のブランチでは、コンパイルが 31.4 秒から 5.4 秒になった |
+| 画像の画質 | 許可される `quality` の既定が 75 だけになり、`src/app/plants/[id]/edit/page.tsx` の `quality={90}` が 400 になる。`images.qualities: [75, 90]` を足す（OpenNext では Next.js 15 でも同じく 400 になるので、どのみち要る） |
+| ローカルの画像 | ローカルの IP からの画像の最適化が既定で禁止され、ローカルの Supabase の画像が 400 になる。Supabase の URL がローカルのときだけ `images.dangerouslyAllowLocalIP` を有効にする（本番には効かない） |
+| middleware | `middleware.ts` は非推奨になり、後継の `proxy.ts` は Node.js のランタイム専用になった。OpenNext は Node.js の middleware に対応していないので（「今回やらないこと」）、名前は変えずに残す。警告が出るだけで動く |
+| AGENTS.md | `next dev` がリポジトリの直下に `AGENTS.md` を作る。`agentRules: false` と `experimental.agentUpgrade: false` で止める（CLAUDE.md には触らない） |
+| tsconfig.json | `next build` が `jsx: react-jsx` と `.next/dev/types/**/*.ts` の追加に書き換えるので、その差分をコミットする |
+| 変えないもの | React 18.3.1（16 では非推奨の警告だけで、削除は 17。React 19 は react-day-picker 8 が対応していないので別の作業）。`next/image` の `priority` の非推奨（警告だけ）。画像のキャッシュの既定が 60 秒から 4 時間に延びる件（同じパスに上書きしないので影響しない） |
+
+- 検証用のブランチ（16.5.1、今の Node.js 用の生成物）では、型チェック・ビルド・Vitest（141 件）が通り、DB に繋いだ `next start` で主要ページ・Server Action・CSP の nonce が動いた。
+  E2E はこの環境でブラウザの版が合わず流せていないので、PR の CI で確かめる
+- **確認**: CI のすべてのジョブ。ビルドの出力で、ページごとの扱い（`○` / `ƒ`、sitemap の再生成の間隔）が今と変わらないこと。
   Vercel のプレビューと本番で、主要ページ・ログイン・投稿・いいね・画像の表示が動くこと
-- Next.js 16 では Turbopack が標準のビルドになる。16 への更新を先に行う場合、この項目はそちらに含まれる（時期は「今回やらないこと」のとおり別に判断する）
+- Next.js 15 と書いているドキュメント（CLAUDE.md・[overview.md](../03-architecture/overview.md) など）と、[commands.md](../02-development/commands.md) の lint の説明を更新する
 
-#### 1-6. アプリの Prisma の生成物を Workers 用にする（D2）
-
-PoC で決めた分け方（[P9](#prisma-の生成物について2026-12-11-に確認)）を入れます。1-5 が本番で問題ないと分かってから行います。
-
-- `schema.prisma` の generator `client` に `runtime = "cloudflare"` を足す。出力先（`src/generated/prisma`）と import 先は変わらない
-- Node.js 用の generator を別の出力先（例: `src/generated/prisma-node`）に足し、`.gitignore` にも加える。
-  tsx と Playwright から DB に触る `scripts/e2e-seed.ts` と `e2e/plant-page.test.ts` は、アプリ用の `src/lib/prisma.ts` ではなく、こちらを使う小さなモジュールに移す
-- Vercel では、Turbopack が Wasm をファイルとして同梱し、Function の中で読み込む。PoC の `next start` で動き、ビルドの出力の `.nft.json`（Vercel が Function に含めるファイルの一覧）に Wasm が入ることも確かめた
-- `npm run db:pull` は、2つの生成物を両方作り直す
-- **確認**: CI（ユニットテスト、E2E。シードは Node.js 用の生成物を通る）。Vercel のプレビューと本番で、DB を読むページ・投稿・いいね・削除、
-  既存と同じ名前の植物の追加（一意制約のエラーの扱い）が動くこと
-- [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成)を更新する
-
-### Phase 2: Cloudflare 側の環境構築（1日）
+### Phase 2: Cloudflare 側の環境構築（1〜1.5日）
 
 #### 2-1. アカウントと DNS
 
@@ -480,6 +548,19 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 - `public/_headers`: `/_next/static/*` の `Cache-Control: public,max-age=31536000,immutable` に加えて、
   `next.config.ts` の `headers()` と同じセキュリティヘッダ（HSTS、`X-Content-Type-Options` など）を `/*` に付ける（D8）
+- **Workers 用のビルドで Prisma の生成物を差し替える**（D2。[P9](#prisma-の生成物について2026-12-11-に確認)。当初の 1-6）
+  - `schema.prisma` に Workers 用の generator（`runtime = "cloudflare"`、出力先は例えば `src/generated/prisma-workers`）を足し、`.gitignore` にも加える。
+    今の generator `client`（`nodejs`）はそのまま残す
+  - `next.config.ts` で、Workers 用のビルドのときだけ（ビルドコマンドで渡す環境変数で判定する）、`turbopack.resolveAlias` で
+    `@/generated/prisma/client` を Workers 用の生成物に向け、`outputFileTracingExcludes` で `node_modules/**/*.wasm` と
+    `node_modules/next/dist/compiled/@vercel/og/**` を追跡から外す。除外には、理由と元の不具合をコメントで書く
+  - `src/lib/prisma.ts` の import を `@/generated/prisma/client` に変える（相対パスには別名が効かない）。
+    tsx と Playwright から読む `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` がそのまま動くか（tsconfig の `paths` を解決できるか）を確かめ、
+    動かなければ、2つを Node.js 用の生成物を相対パスで読む小さなモジュールに移す
+  - `npm run db:pull` は、2つの生成物を両方作り直す
+  - **確認**: Vercel 向けのビルドの `.nft.json` が今と同じ大きさのままで、ビルドに `matches ... files` の警告が出ないこと。
+    Workers 向けのビルドで、Worker に Node.js 用の生成物が入っていないこと（大きさが PoC の 13.2 MiB 前後であること）
+  - [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成)を更新する
 - `src/lib/prisma.ts` の `getPrisma()`（Phase 1-2 で導入）に Workers 用の経路を足す（D1）
 
   ```ts
@@ -492,15 +573,14 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
   export function getPrisma(): PrismaClient {
       const cf = getCloudflareContextOrNull();
       if (!cf) {
-          // next dev / Vitest / ビルド時の sitemap 事前生成 / 移行期間中の Vercel
-          // （tsx と Playwright は、Node.js 用の生成物を使う別のモジュールを使う。1-6）
+          // next dev / Vitest / tsx と Playwright / ビルド時の sitemap 事前生成 / 移行期間中の Vercel
           return (nodeClient ??= new PrismaClient({
               adapter: new PrismaPg(pgPoolOptions(process.env.DATABASE_URL)), // 1-1 と同じ
               omit,
           }));
       }
       // Workers ではソケットをリクエスト間で共有できないため、リクエスト(ctx)ごとに作る。
-      // PrismaClient は Node.js の経路と同じ Workers 用の生成物（P9。1-6 で入れる）
+      // Workers 用のビルドでは、PrismaClient は next.config.ts の別名で Workers 用の生成物になっている（P9）
       let client = requestClients.get(cf.ctx);
       if (!client) {
           client = new PrismaClient({
@@ -587,9 +667,14 @@ GitHub に Cloudflare の API トークンを置かずに済みます。
 
 #### CI への追加
 
-`pull_request.yml` に `opennextjs-cloudflare build` のジョブを足し、Worker のバンドルが作れなくなる変更を PR の段階で止めます。
-`opennextjs-cloudflare preview` に対して Playwright の `@public` タグを流すジョブは、実行時間を見てから追加するかを決めます
-（今の E2E は `next dev` に対して流しているので、Workers のランタイム固有の問題は拾えません）。
+`pull_request.yml` に次のジョブを足します。
+
+- `opennextjs-cloudflare build` で、Worker のバンドルが作れなくなる変更を PR の段階で止める
+- **Worker の大きさを確かめる**。`wrangler deploy --dry-run` の大きさが決めた値（例: 非圧縮 20 MiB。PoC では 13.2 MiB）を超えたら失敗させる。
+  P9 の Turbopack の不具合のように、ビルドは通るのに Worker だけが膨らむ変化を自動で止めるため
+- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
+  本番と同じ Workers 用の生成物と workerd の組み合わせは、このジョブでしか毎回は確かめられない（P9）。
+  Playwright の `@public` タグをそのまま流すか、数ページの確認に絞るかは、実行時間を見て決める
 
 ### Phase 4: 本番の切替（0.5日 + 監視）
 
@@ -626,6 +711,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 
 - `workers_dev` と、不要ならプレビュー URL を無効にする（canonical は本番 URL を指しているが、`*.workers.dev` で本番と同じ内容が見える状態は残さない）
 - `package.json` の `vercel-build` を削除する。`.gitignore` の `.vercel` も削除する
+- Prisma の生成物の差し替え（P9）は残す。Node.js 用の生成物は、開発とテスト（`next dev`・Vitest・E2E のシード）で使い続ける
 - 4.5MB 上限を前提にしたコメントを直す（D14）。`MAX_PROCESSED_IMAGE_SIZE`（4MB）の値は変えず、理由を書き換える
 - `overrides.sharp` は Workers では使われないが、`npm audit` の対象には残るので、外すかどうかを判断する
 - 検証用サブドメイン、Cloudflare Access のアプリ、Supabase Auth の検証用 Redirect URL を削除する
@@ -639,7 +725,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | [monitoring.md](../04-operations/monitoring.md) | ログの確認先、Search Console の手順の「Vercel の環境変数」 |
 | [overview.md](../03-architecture/overview.md) | 技術スタック、構成図、4.5MB の記述 |
 | [storage.md](../03-architecture/storage.md) | 直接アップロードの理由 |
-| [database.md](../04-operations/database.md) | `getPrisma()` の2つの経路（Node.js と Hyperdrive）。Prisma 7 と `prisma.config.ts` は 1-1 で、生成物の分け方（P9）は 1-6 で記載する |
+| [database.md](../04-operations/database.md) | `getPrisma()` の2つの経路（Node.js と Hyperdrive）。Prisma 7 と `prisma.config.ts` は 1-1 で、生成物の分け方（P9）は 2-3 で記載する |
 | [setup.md](../02-development/setup.md) / `.env.example` | `.dev.vars`、Hyperdrive の `localConnectionString` |
 | [commands.md](../02-development/commands.md) | `preview` / `deploy` / `upload` / `cf-typegen`、`vercel-build` の削除 |
 | `README.md` / `CLAUDE.md` | 技術スタック、「Vercelのボディ上限」の記述 |
@@ -669,9 +755,10 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 
 | リスク | 影響 | 対策 |
 | --- | --- | --- |
-| Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある） |
-| Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Phase 0 で Workers 用の生成物1つに決め（P9）、`preview` で主要ページが表示できることを確かめた。1-6 で Vercel でも同じ生成物を使い、本番で確かめてから移行する |
-| Turbopack でのビルドで挙動が変わる | 本番の表示や動作が webpack のときと変わる | Next.js 15.5 では beta。1-5 で単独の PR にし、Vercel の本番で確かめてから 1-6 に進む |
+| Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある） |
+| Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Workers 用のビルドのときだけ Workers 用の生成物に差し替える（P9。2-3）。PoC の `preview` で主要ページと Server Action が動くことを確かめた。CI で OpenNext のビルドを workerd の上で動かして、毎回確かめる（Phase 3 の「CI への追加」） |
+| Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる。Next.js に報告し、直ったら除外を外す |
+| Next.js 16 で Turbopack が既定のビルドになる | 本番の表示や動作が webpack のときと変わる | 1-5 を単独の PR にし、CI と Vercel のプレビュー・本番で確かめる |
 | Prisma のクライアントをリクエスト間で共有してしまう | 本番で断続的にクエリが失敗する | Phase 1-2 で呼び出しを `getPrisma()` に一本化し、Phase 2-3 で Workers 用の経路を足す。Workers で context が取れないときはエラーにする |
 | core の切り出し（Phase 1-2）で動作が変わる | 認可の漏れ、表示の崩れ | ドメインごとに PR を分け、既存のユニットテストと E2E を通す。認可は core の中で行い、core のテストで確かめる |
 | Prisma 8 の正式版が出て、7 系の保守が終わる | 依存の脆弱性に対応できなくなる | 8 は ORM の操作方法から変わるので、正式版が出たら 7 系の保守期間と移行手順を確認して別に計画する（P7） |
@@ -682,7 +769,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
 | 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ、検証用アカウントだけで操作して後で消す |
 | デプロイ直後に古いタブの Server Action が失敗する | 投稿などが1回失敗する | Vercel でも Skew Protection を使っていなければ今と同じ。OpenNext の `skewProtection` は実験扱いなので、今回は入れない |
-| Next.js 15 のセキュリティ修正が終わる（2027-01-31）、OpenNext が 15.5 系のサポートを外す | 脆弱性に対応できなくなる。Next.js の更新が先に必要になる | 15.5 系の最新に追従する（OpenNext 1.21.0 は 15.5.29 以上が必要）。Next.js 16（OpenNext の対象は 16.4.5 以上）に上げるのを、移行の前にするか後にするかを判断する |
+| Next.js 15 のセキュリティ修正が終わる（2027-01-31）、OpenNext が 15.5 系のサポートを外す | 脆弱性に対応できなくなる。Next.js の更新が先に必要になる | 移行の前に Vercel のまま Next.js 16 に上げる（1-5。2026-12-13 に決定。OpenNext の対象は 16.4.5 以上）。それまでは 15.5 系の最新に追従する（OpenNext 1.21.0 は 15.5.29 以上が必要） |
 | Cloudflare が Next.js の実行方式の軸足を vinext に移す | OpenNext の更新や、新しい Next.js への対応が遅れる | 新しいアプリには vinext が勧められている（2026-12 時点）。移行は PoC で動いた OpenNext で進め、vinext は移行が終わってから評価する |
 | ログの保持期間が Vercel と違う | 障害の調査期間が変わる | Workers Logs の保持期間は7日（Phase 0 で確認）。切替のときに [monitoring.md](../04-operations/monitoring.md) に書く |
 
@@ -691,10 +778,10 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | フェーズ | 工数 | 本番への影響 |
 | --- | --- | --- |
 | Phase 0 事前確認と PoC | 0.5〜1日 | なし |
-| Phase 1 両対応の変更 | 4.5〜8日（うち 1-2 の core の切り出しが 3〜5日、1-5・1-6 が 0.5〜1日） | Vercel のまま通常のリリース |
-| Phase 2 Cloudflare 側の構築 | 1日 | DNS 移管（向き先は Vercel のまま） |
+| Phase 1 両対応の変更 | 5〜9日（うち 1-2 の core の切り出しが 3〜5日、1-5 の Next.js 16 への更新が 1〜2日） | Vercel のまま通常のリリース |
+| Phase 2 Cloudflare 側の構築 | 1〜1.5日（Prisma の生成物の差し替えを含む） | DNS 移管（向き先は Vercel のまま） |
 | Phase 3 検証 | 1〜2日 | 本番 Supabase の Redirect URL に一時的に追加 |
 | Phase 4 本番の切替 | 0.5日 + 監視 | **切替**。DNS の付け替えだけで戻せる |
 | Phase 5 後片付け | 0.5日 | 切替の2〜4週間後 |
 
-合計で作業 **8〜13日**、Vercel の削除までの期間を含めると **約1か月半**です。
+合計で作業 **9〜15日**、Vercel の削除までの期間を含めると **約1か月半**です。

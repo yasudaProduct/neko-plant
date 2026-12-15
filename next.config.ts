@@ -1,9 +1,33 @@
 import type { NextConfig } from "next";
 
+/**
+ * Supabase がローカル（`supabase start`。開発と CI の E2E）を指しているか。
+ * 本番とプレビューの Supabase は https のホストなので false になる。
+ */
+function isLocalSupabase(): boolean {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return false;
+  try {
+    const { hostname } = new URL(url);
+    return hostname === "localhost" || hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
 const nextConfig: NextConfig = {
+  // next dev がリポジトリの直下に AGENTS.md を作るのを止める。
+  // エージェント向けの決まりごとは CLAUDE.md と doc/ で管理している
+  agentRules: false,
   images: {
     // 対応ブラウザには AVIF → WebP の順で軽量フォーマットを配信する
     formats: ["image/avif", "image/webp"],
+    // next/image の quality に使ってよい値。Next.js 16 から既定は [75] だけになり、
+    // ほかの値は 400 になる。90 は植物の編集ページ（plants/[id]/edit）で使っている
+    qualities: [75, 90],
+    // Next.js 16 から、ローカルの IP にある画像は既定で最適化できない（SSRF 対策）。
+    // ローカルの Supabase の Storage を使う開発と CI の E2E のときだけ許可する
+    dangerouslyAllowLocalIP: isLocalSupabase(),
     remotePatterns: [
       // プレースホルダー画像
       {
@@ -35,6 +59,8 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
+    // next dev が AGENTS.md に Next.js の更新を促す指示を書き込むのを止める
+    agentUpgrade: false,
     serverActions: {
       bodySizeLimit: "10mb",
     },

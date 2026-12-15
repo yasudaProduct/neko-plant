@@ -64,11 +64,11 @@ Prisma を更新したら `npm ls effect` を見て、Prisma 側が修正版を�
 
 devDependencies 側の high 以上は CI のゲート対象外のため、`npm audit`（`--omit=dev` なし）で時々確認する。
 2026-10 に Vitest 4.1.12 へ更新し（`tinypool` への依存がなくなり、`@vitest/mocker` も修正版になる）、
-`brace-expansion` を `npm audit fix` で 1.1.21 に上げた。`--omit=dev` なしで残るのは次の moderate 4 件で、**既知の誤検知**として扱う。
-
-- `postcss-selector-parser`（GHSA-rj75-hqrm-r3gf）と、連鎖で出る `postcss-nested` / `tailwindcss` / `tailwindcss-animate`
-  - アドバイザリの対象範囲は `<7.1.6` のままだが、Tailwind 3 が使う 6.1.5（2026-10-19 公開）には修正がバックポート済み（CHANGELOG とコードで確認）
-  - `overrides` で 7.x に上げる必要はない。範囲が直ったら警告は消える
+`brace-expansion` を `npm audit fix` で 1.1.21 に上げた。
+2026-12 に Next.js 16 と ESLint 9 に上げて、`--omit=dev` なしでも 0 件になった（ESLint 8 系の依存で出ていた moderate 11 件が消えた）。
+以前に既知の誤検知として扱っていた `postcss-selector-parser`（GHSA-rj75-hqrm-r3gf）の連鎖の4件は、その時点の develop で既に出なくなっていた。
+ESLint 9 は 2026-07 にサポートが終わっているが、eslint-config-next 16 に入っているプラグイン（eslint-plugin-react・import・jsx-a11y）が 10 に対応していないため、9 のままにしている。
+対応したら 10 に上げる（`npm view eslint-plugin-react peerDependencies` などで確かめる）。
 
 #### devDependencies を更新するときの npm のバグ
 
@@ -90,19 +90,20 @@ CVE が採番されていないアドバイザリは `npm audit` の参照デー
 このアプリが該当するにもかかわらず `npm audit` では検出されなかった。
 そのため、Next.js については [Next.js Blog](https://nextjs.org/blog) のセキュリティリリースと
 [vercel/next.js の Security Advisories](https://github.com/vercel/next.js/security/advisories) を直接確認し、
-15.5 系のバックポート（npm の `backport` タグ）に追従する。
+使っている 16 系の最新のパッチに追従する。
 
 `npm audit` に載っていても、high 未満なら `security` ジョブは落ちない。
 2026-11-03 の 15.5.29 で直った3件（GHSA-7qx7-33qx-rqx2、GHSA-f3mh-rxg3-f5g2、GHSA-pc58-hwjq-p385。いずれも moderate）がその例で、
 15.5.28 のままでも CI は緑だった。
 
-Next.js 15 のセキュリティリリースは **2027-01-31 まで**の予定（[Support Policy](https://nextjs.org/support-policy)。
-当初の 2026-10-21 から延長された）。2027-02 以降は 15 系に修正が出ない。
+2026-12 に Next.js 16 に上げた（[移行計画の 1-5](../05-backlog/cloudflare-migration-plan.md#1-5-nextjs-16-に上げるd9)）。
+15 系のセキュリティリリースが **2027-01-31 まで**の予定だったため（[Support Policy](https://nextjs.org/support-policy)）。
+16 系のサポート期間も Support Policy で確かめる。
 
-`package.json` の `overrides.sharp` は、Next.js 15.5 系が修正前の `sharp` も許容するため、
-画像最適化で使う `sharp` を修正版以上に固定する目的で置いている
-（`^0.35.5`: librsvg の脆弱性 CVE-2026-96889 / GHSA-wq5f-xc86-pv6w の修正版）。
-Next.js を更新するときは `npm ls sharp` で解決結果も確認する。
+`package.json` の `overrides` に置いていた `sharp` と、`next` 配下の `postcss` は、Next.js 15.5 系が修正前の版を固定・許容していたために置いたもので、
+Next.js 16 に上げたときに外した。16.5.1 は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版
+（`sharp` は librsvg の脆弱性 CVE-2026-96889 / GHSA-wq5f-xc86-pv6w を直した 0.35.5、`postcss` は 8.5.18）以上になっている。
+Next.js を更新するときは `npm ls sharp postcss` で解決結果を確かめ、修正前の版に戻っていたら `overrides` で押し込む。
 
 ### `playwright.yml`（Playwright Tests）
 

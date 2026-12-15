@@ -12,7 +12,7 @@
 
 ## 技術スタック
 
-Next.js 15 (App Router) / TypeScript / PostgreSQL + Prisma / Supabase (Auth・Storage) /
+Next.js 16 (App Router) / TypeScript / PostgreSQL + Prisma / Supabase (Auth・Storage) /
 Tailwind CSS + shadcn/ui / Vitest・Playwright・pgTAP / Vercel
 
 ## クイックスタート

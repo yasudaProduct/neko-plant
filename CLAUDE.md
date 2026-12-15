@@ -7,7 +7,7 @@
 
 ## プロジェクト概要
 
-ネコトハ（サービス名。リポジトリ名と Supabase プロジェクト ID は `neko-plant`）は、「猫と植物の暮らし」を共有する日本のフォトSNSプラットフォームとして機能するNext.js 15フルスタックアプリケーションです。ユーザーは猫と植物が一緒に写った写真を投稿し(植物はAI判定または手動でタグ付け)、投稿の分布から植物ごとの「共存実績」(ユニーク猫数)が可視化されます。危険を断定せず、投稿がない植物は「情報がない」と表現するポジティブリスト方式を採用しています。
+ネコトハ（サービス名。リポジトリ名と Supabase プロジェクト ID は `neko-plant`）は、「猫と植物の暮らし」を共有する日本のフォトSNSプラットフォームとして機能するNext.js 16フルスタックアプリケーションです。ユーザーは猫と植物が一緒に写った写真を投稿し(植物はAI判定または手動でタグ付け)、投稿の分布から植物ごとの「共存実績」(ユニーク猫数)が可視化されます。危険を断定せず、投稿がない植物は「情報がない」と表現するポジティブリスト方式を採用しています。
 
 → [doc/01-product/service-description.md](./doc/01-product/service-description.md)
 
@@ -49,7 +49,7 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 ## アーキテクチャ
 
 ### 技術スタック
-- **フレームワーク**: Next.js 15 with App Router and Turbopack
+- **フレームワーク**: Next.js 16 with App Router and Turbopack（`src/middleware.ts` は非推奨の警告が出るが `proxy.ts` に変えない → [overview.md](./doc/03-architecture/overview.md#ミドルウェア全リクエスト共通)）
 - **データベース**: PostgreSQL with Prisma ORM 7（`@prisma/adapter-pg` = node-postgres で接続。生成物は `src/generated/prisma`）
 - **認証**: Supabase Auth with Google OAuth
 - **UI**: Tailwind CSS + shadcn/ui components

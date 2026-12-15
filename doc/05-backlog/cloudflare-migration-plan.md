@@ -444,7 +444,7 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
 
 #### 1-5. Next.js 16 に上げる（D9）
 
-Next.js を 16.5 系に上げます（2026-12-15 のセキュリティリリースが出たら、その版にします）。16 では Turbopack が既定のビルドになるので、
+Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）に上げます。16 では Turbopack が既定のビルドになるので、
 当初の「ビルドを Turbopack に切り替える」はこの項目に含めます。Vercel 向けのビルドは今の Node.js 用の生成物のままなので、
 [P9](#prisma-の生成物について2026-12-11-に確認) の Turbopack の不具合は起きません。単独の PR にし、方針は PR の前にあらためて確認します。
 
@@ -453,7 +453,7 @@ Next.js を 16.5 系に上げます（2026-12-15 のセキュリティリリー�
 | 項目 | 変更 |
 | --- | --- |
 | パッケージ | `next` と `eslint-config-next` を 16 系に、`eslint` を 8 から 9 に上げる（eslint-config-next 16 は ESLint 9 以上を要求し、同梱のプラグインの eslint-plugin-react・import・jsx-a11y が 10 に未対応。ESLint 9 は 2026-07 にサポートが終わっているが、開発用で本番には入らない）。`npm audit` の moderate 11 件は 0 件になる |
-| `overrides` | Next.js 15 のために置いた `sharp` と、`next` 配下の `postcss` を外す。16.5.1 は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版以上になった。残すと `sharp` が、16.5.1 の求める 0.35.6 より低い 0.35.5 に抑えられる（PR で追加） |
+| `overrides` | Next.js 15 のために置いた `sharp` と、`next` 配下の `postcss` を外す。16.5 系（16.5.1・16.5.2）は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版以上になった。残すと `sharp` が、16.5 系の求める 0.35.6 より低い 0.35.5 に抑えられる（PR で追加） |
 | lint | `next lint` が廃止されたので、`"lint": "eslint src"` にする（今の `next lint` と、CI の `src/**/*.{ts,tsx}` と同じ範囲）。`.eslintrc.json` は `eslint.config.mjs` に移す |
 | 新しい lint ルール | `react-hooks/set-state-in-effect` で3件がエラーになる（`src/app/posts/new/PhotoPlantSection.tsx`・`src/app/posts/new/PostFlow.tsx`・`src/components/ui/carousel.tsx`）。この PR では warn にして動きを変えず、直すのは別の PR にする |
 | ビルド | 既定が Turbopack になる。検証用のブランチでは、コンパイルが 31.4 秒から 5.4 秒になった |
@@ -466,7 +466,10 @@ Next.js を 16.5 系に上げます（2026-12-15 のセキュリティリリー�
 | 変えないもの | React 18.3.1（16 では非推奨の警告だけで、削除は 17。React 19 は react-day-picker 8 が対応していないので別の作業）。`next/image` の `priority` の非推奨（警告だけ）。画像のキャッシュの既定が 60 秒から 4 時間に延びる件（同じパスに上書きしないので影響しない） |
 
 - 検証用のブランチ（16.5.1、今の Node.js 用の生成物）では、型チェック・ビルド・Vitest（141 件）が通り、DB に繋いだ `next start` で主要ページ・Server Action・CSP の nonce が動いた。
-  PR のブランチ（2026-12-15）では、加えて E2E（62 件）が通った。また、Next.js 15 と 16 の `next dev` を並べて、ログインが要るページも含めてブラウザのコンソールのエラーを比べた（上の Radix の Dialog はこれで見つけた）
+  PR のブランチ（2026-12-15）では、加えて E2E（62 件）が通った。また、Next.js 15 と 16 の `next dev` を並べて、ログインが要るページも含めてブラウザのコンソールのエラーを比べた（上の Radix の Dialog はこれで見つけた）。
+  セキュリティリリースの 16.5.2 に上げたあとも、型チェック・lint・Vitest・ビルド・E2E が通り、`next start` で主要ページ・Server Action・CSP の nonce・画像が動いた。
+  ログインした状態の8ページ（`/settings/cats` を含む）でも、ブラウザのコンソールのエラーは0件だった。
+  ビルドの出力のページごとの扱いは 16.5.1 と同じで、同梱の React（19.3.0-canary-89d7b2b4-20261123）も変わっていない
 - **確認**: CI のすべてのジョブ。ビルドの出力で、ページごとの扱い（`○` / `ƒ`、sitemap の再生成の間隔）が今と変わらないこと。
   Vercel のプレビューと本番で、主要ページ・ログイン・投稿・いいね・画像の表示が動くこと
 - Next.js 15 と書いているドキュメント（CLAUDE.md・[overview.md](../03-architecture/overview.md) など）と、[commands.md](../02-development/commands.md) の lint の説明を更新する

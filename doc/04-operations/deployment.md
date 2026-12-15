@@ -96,12 +96,12 @@ CVE が採番されていないアドバイザリは `npm audit` の参照デー
 2026-11-03 の 15.5.29 で直った3件（GHSA-7qx7-33qx-rqx2、GHSA-f3mh-rxg3-f5g2、GHSA-pc58-hwjq-p385。いずれも moderate）がその例で、
 15.5.28 のままでも CI は緑だった。
 
-2026-12 に Next.js 16 に上げた（[移行計画の 1-5](../05-backlog/cloudflare-migration-plan.md#1-5-nextjs-16-に上げるd9)）。
+2026-12 に Next.js 16（2026-12-15 のセキュリティリリースの 16.5.2）に上げた（[移行計画の 1-5](../05-backlog/cloudflare-migration-plan.md#1-5-nextjs-16-に上げるd9)）。
 15 系のセキュリティリリースが **2027-01-31 まで**の予定だったため（[Support Policy](https://nextjs.org/support-policy)）。
 16 系のサポート期間も Support Policy で確かめる。
 
 `package.json` の `overrides` に置いていた `sharp` と、`next` 配下の `postcss` は、Next.js 15.5 系が修正前の版を固定・許容していたために置いたもので、
-Next.js 16 に上げたときに外した。16.5.1 は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版
+Next.js 16 に上げたときに外した。16.5.2 は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版
 （`sharp` は librsvg の脆弱性 CVE-2026-96889 / GHSA-wq5f-xc86-pv6w を直した 0.35.5、`postcss` は 8.5.18）以上になっている。
 Next.js を更新するときは `npm ls sharp postcss` で解決結果を確かめ、修正前の版に戻っていたら `overrides` で押し込む。
 

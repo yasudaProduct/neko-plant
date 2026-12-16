@@ -63,7 +63,7 @@
 | 項目 | 値 | 確認方法 |
 | --- | --- | --- |
 | `@opennextjs/cloudflare` | **1.21.0**。peer は `next >=15.5.29 <16 \|\| >=16.4.5`、`wrangler ^4.160.1` | npm |
-| 本リポジトリの Next.js | 15.5.28 は**アダプタの対象から外れた**。2026-11 のセキュリティリリースの 15.5.29 に上げた（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)。2026-12-13 に develop にマージ） | 同上 |
+| 本リポジトリの Next.js | 15.5.28 は**アダプタの対象から外れた**。2026-11 のセキュリティリリースの 15.5.29 に上げた（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)。2026-12-14 に [#139](https://github.com/yasudaProduct/neko-plant/pull/139) で本番に出した） | 同上 |
 | Workers 用の Prisma の生成物を使うビルド | **Turbopack が必要**（Next.js 15 では `next build --turbopack`）。webpack は Workers 用の生成物が読み込む `query_compiler_fast_bg.wasm?module` を扱えない | PoC（[P9](#prisma-の生成物について2026-12-11-に確認)）。OpenNext のドキュメントにも同じ記載 |
 | Next.js 15 のサポート | セキュリティ修正は **2027-01-31 まで**（当初の 2026-10-21 から延長された） | [Support Policy](https://nextjs.org/support-policy) |
 
@@ -343,7 +343,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 当初ここにあった 1-6（アプリの Prisma の生成物を Workers 用にする）は、Workers 用のビルドだけの変更になったので Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました（[P9](#prisma-の生成物について2026-12-11-に確認)）。
 
 > **進み具合**: 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
-> Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージしました（2026-12-13）。
+> Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージし、[#139](https://github.com/yasudaProduct/neko-plant/pull/139) で本番に出しました（2026-12-14）。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -444,7 +444,7 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
 
 #### 1-5. Next.js 16 に上げる（D9）
 
-Next.js を 16.5 系に上げます（2026-12-15 のセキュリティリリースが出たら、その版にします）。16 では Turbopack が既定のビルドになるので、
+Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）に上げます。16 では Turbopack が既定のビルドになるので、
 当初の「ビルドを Turbopack に切り替える」はこの項目に含めます。Vercel 向けのビルドは今の Node.js 用の生成物のままなので、
 [P9](#prisma-の生成物について2026-12-11-に確認) の Turbopack の不具合は起きません。単独の PR にし、方針は PR の前にあらためて確認します。
 
@@ -452,19 +452,24 @@ Next.js を 16.5 系に上げます（2026-12-15 のセキュリティリリー�
 
 | 項目 | 変更 |
 | --- | --- |
-| パッケージ | `next` と `eslint-config-next` を 16 系に、`eslint` を 8 から 9 に上げる（eslint-config-next 16 が ESLint 9 を要求する。10 はプラグインが未対応）。`npm audit` の moderate 11 件は 0 件になる |
+| パッケージ | `next` と `eslint-config-next` を 16 系に、`eslint` を 8 から 9 に上げる（eslint-config-next 16 は ESLint 9 以上を要求し、同梱のプラグインの eslint-plugin-react・import・jsx-a11y が 10 に未対応。ESLint 9 は 2026-07 にサポートが終わっているが、開発用で本番には入らない）。`npm audit` の moderate 11 件は 0 件になる |
+| `overrides` | Next.js 15 のために置いた `sharp` と、`next` 配下の `postcss` を外す。16.5 系（16.5.1・16.5.2）は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版以上になった。残すと `sharp` が、16.5 系の求める 0.35.6 より低い 0.35.5 に抑えられる（PR で追加） |
 | lint | `next lint` が廃止されたので、`"lint": "eslint src"` にする（今の `next lint` と、CI の `src/**/*.{ts,tsx}` と同じ範囲）。`.eslintrc.json` は `eslint.config.mjs` に移す |
 | 新しい lint ルール | `react-hooks/set-state-in-effect` で3件がエラーになる（`src/app/posts/new/PhotoPlantSection.tsx`・`src/app/posts/new/PostFlow.tsx`・`src/components/ui/carousel.tsx`）。この PR では warn にして動きを変えず、直すのは別の PR にする |
 | ビルド | 既定が Turbopack になる。検証用のブランチでは、コンパイルが 31.4 秒から 5.4 秒になった |
 | 画像の画質 | 許可される `quality` の既定が 75 だけになり、`src/app/plants/[id]/edit/page.tsx` の `quality={90}` が 400 になる。`images.qualities: [75, 90]` を足す（OpenNext では Next.js 15 でも同じく 400 になるので、どのみち要る） |
 | ローカルの画像 | ローカルの IP からの画像の最適化が既定で禁止され、ローカルの Supabase の画像が 400 になる。Supabase の URL がローカルのときだけ `images.dangerouslyAllowLocalIP` を有効にする（本番には効かない） |
 | middleware | `middleware.ts` は非推奨になり、後継の `proxy.ts` は Node.js のランタイム専用になった。OpenNext は Node.js の middleware に対応していないので（「今回やらないこと」）、名前は変えずに残す。警告が出るだけで動く |
+| Radix の Dialog | Next.js 16.5 が同梱する React 19.3 では、サーバーコンポーネントから Client Component に渡した要素が、サーバーで描画するときに遅延要素（lazy）になる。Radix の Slot は 1.2.4 より前はこれを扱えず、`asChild` の子を描画しない。そのため `/settings/cats` の「編集」と「猫を追加」のボタンがサーバーの HTML から抜け、ハイドレーションエラーになった（Next.js 15 では起きない）。`@radix-ui/react-dialog` を 1.1.6 から 1.3.4（Slot 1.5.3）に上げる（PR で追加） |
 | AGENTS.md | `next dev` がリポジトリの直下に `AGENTS.md` を作る。`agentRules: false` と `experimental.agentUpgrade: false` で止める（CLAUDE.md には触らない） |
 | tsconfig.json | `next build` が `jsx: react-jsx` と `.next/dev/types/**/*.ts` の追加に書き換えるので、その差分をコミットする |
 | 変えないもの | React 18.3.1（16 では非推奨の警告だけで、削除は 17。React 19 は react-day-picker 8 が対応していないので別の作業）。`next/image` の `priority` の非推奨（警告だけ）。画像のキャッシュの既定が 60 秒から 4 時間に延びる件（同じパスに上書きしないので影響しない） |
 
 - 検証用のブランチ（16.5.1、今の Node.js 用の生成物）では、型チェック・ビルド・Vitest（141 件）が通り、DB に繋いだ `next start` で主要ページ・Server Action・CSP の nonce が動いた。
-  E2E はこの環境でブラウザの版が合わず流せていないので、PR の CI で確かめる
+  PR のブランチ（2026-12-15）では、加えて E2E（62 件）が通った。また、Next.js 15 と 16 の `next dev` を並べて、ログインが要るページも含めてブラウザのコンソールのエラーを比べた（上の Radix の Dialog はこれで見つけた）。
+  セキュリティリリースの 16.5.2 に上げたあとも、型チェック・lint・Vitest・ビルド・E2E が通り、`next start` で主要ページ・Server Action・CSP の nonce・画像が動いた。
+  ログインした状態の8ページ（`/settings/cats` を含む）でも、ブラウザのコンソールのエラーは0件だった。
+  ビルドの出力のページごとの扱いは 16.5.1 と同じで、同梱の React（19.3.0-canary-89d7b2b4-20261123）も変わっていない
 - **確認**: CI のすべてのジョブ。ビルドの出力で、ページごとの扱い（`○` / `ƒ`、sitemap の再生成の間隔）が今と変わらないこと。
   Vercel のプレビューと本番で、主要ページ・ログイン・投稿・いいね・画像の表示が動くこと
 - Next.js 15 と書いているドキュメント（CLAUDE.md・[overview.md](../03-architecture/overview.md) など）と、[commands.md](../02-development/commands.md) の lint の説明を更新する

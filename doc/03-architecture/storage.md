@@ -73,6 +73,17 @@ Server Action が受け取るパスはクライアント由来なので信用で
 `MAX_PROCESSED_IMAGE_SIZE` が 4MB なのは、**処理済み画像が AI 判定で Server Action にも渡る**ためです。
 Vercel の 4.5MB 上限を下回る必要があります。
 
+## 表示（next/image）
+
+表示は `next/image` で行い、Next.js の画像最適化を通します（Vercel では Vercel の Image Optimization が使われる）。
+設定は `next.config.ts` の `images` です。
+
+| 設定 | 値 | 理由 |
+| --- | --- | --- |
+| `remotePatterns` | 本番の Supabase と、ローカルの Supabase（`localhost` / `127.0.0.1` の `:54321`）の `/storage/v1/object/public/**`、プレースホルダー（`placehold.jp`） | 最適化してよい画像の取得先を絞る |
+| `qualities` | `[75, 90]` | Next.js 16 から、ここにない `quality` は 400 になる（既定は 75 だけ）。90 は植物の編集ページで使っている。新しい値を使うときはここにも足す |
+| `dangerouslyAllowLocalIP` | Supabase の URL がローカルのときだけ `true` | Next.js 16 から、ローカルの IP にある画像は既定で最適化できない（SSRF 対策）。開発と CI の E2E でローカルの Storage を表示するため。本番の Supabase には効かない |
+
 ## 削除
 
 投稿削除時は `supabaseAdmin`（service role key）で Storage のオブジェクトを削除します。

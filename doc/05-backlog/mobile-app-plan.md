@@ -21,7 +21,7 @@
 | # | 作業 | 詳細 | 状態 |
 | --- | --- | --- | --- |
 | 0 | 移行計画 Phase 0 の PoC。Prisma を 7.10.1 に固定したままでよいかも確認する | [移行計画](./cloudflare-migration-plan.md) の Phase 0 | **済み（2026-12-12）。移行を進めると判断した**（[結果](./cloudflare-migration-plan.md#phase-0-の結果2026-12-12)）。Prisma の生成物は、Workers 用のビルドのときだけ Workers 用の生成物に差し替える形に決めた（P9。2026-12-13 に Next.js 16 の調査の結果で変更）。Phase 1 に 1-5（Next.js 16 への更新）を足した。P3・P4・P5 はダッシュボードでの確認が残っている |
-| 1 | Vercel のまま入れる両対応の変更: 1-1 Prisma 7、1-2 `src/core/` を作り Server Actions の中身を移す、1-3 `after()`、1-4 Notion の fetch、1-5 Next.js 16 への更新 | 移行計画の Phase 1 | 1-1・1-3・1-4 は本番に出した（[#136](https://github.com/yasudaProduct/neko-plant/pull/136)）。Next.js の 15.5.29 への更新（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)）は develop にマージした。1-2 より先に 1-5 を行う。当初の 1-6（Prisma の生成物）は Phase 2 に移した |
+| 1 | Vercel のまま入れる両対応の変更: 1-1 Prisma 7、1-2 `src/core/` を作り Server Actions の中身を移す、1-3 `after()`、1-4 Notion の fetch、1-5 Next.js 16 への更新 | 移行計画の Phase 1 | 1-1・1-3・1-4 は本番に出した（[#136](https://github.com/yasudaProduct/neko-plant/pull/136)）。Next.js の 15.5.29 への更新（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)）も本番に出した（[#139](https://github.com/yasudaProduct/neko-plant/pull/139)）。1-2 より先に 1-5 を行う。当初の 1-6（Prisma の生成物）は Phase 2 に移した |
 | 2 | web の Cloudflare 移行 | 移行計画の Phase 2〜5 | 未着手 |
 | 3 | モノレポ化（npm workspaces）。まず `apps/web` と `packages/core` だけ作る。`apps/api` はフレームワークが決まってから | [api-plan.md §3](./api-plan.md#3-モノレポ化) | 未着手 |
 | 4 | ストア審査に必要な機能を web に先に入れる（1〜3 と並行してよい） | [§3](#3-ストア審査に必要な機能) | 未着手 |

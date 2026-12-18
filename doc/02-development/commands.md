@@ -9,7 +9,7 @@
 | `npm run build` | プロダクションビルド |
 | `npm run start` | ビルド済みアプリを起動 |
 | `npm run vercel-build` | `prisma generate` + ビルド（Vercel が使う） |
-| `npm run lint` | ESLint |
+| `npm run lint` | ESLint（`src` が対象。設定は `eslint.config.mjs`） |
 
 ## テスト
 

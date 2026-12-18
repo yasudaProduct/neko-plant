@@ -1,13 +1,13 @@
 # アーキテクチャ概要
 
-ネコトハ（リポジトリ名 `neko-plant`）は Next.js 15（App Router）と Supabase で構成されたフルスタックアプリケーションです。
+ネコトハ（リポジトリ名 `neko-plant`）は Next.js 16（App Router）と Supabase で構成されたフルスタックアプリケーションです。
 本ドキュメントは全体像とデータの流れを扱います。個別の詳細は各ドキュメントを参照してください。
 
 ## 技術スタック
 
 | レイヤ | 採用技術 |
 | --- | --- |
-| フレームワーク | Next.js 15（App Router / Turbopack） |
+| フレームワーク | Next.js 16（App Router / Turbopack） |
 | 言語 | TypeScript |
 | DB | PostgreSQL（Supabase ホスティング） |
 | ORM | Prisma 7 + `@prisma/adapter-pg`（node-postgres で接続。読み書き）※スキーマの正はマイグレーションSQL。構成は [database.md](../04-operations/database.md#prisma-の構成) |
@@ -69,6 +69,10 @@ Prisma は RLS をバイパスするため、**認可判定は Server Action / R
 ### ミドルウェア（全リクエスト共通）
 
 `src/middleware.ts` → `src/lib/supabase/middleware.ts` の `updateSession()` が、静的ファイルを除く全リクエストで動作します。
+
+> Next.js 16 では `middleware.ts` という名前が非推奨になり、ビルドのたびに `proxy.ts` への移行を促す警告が出ます。
+> ただし `proxy.ts` は Node.js のランタイム専用で、Cloudflare への移行で使う OpenNext は Node.js の middleware に対応していません。
+> そのため名前は変えずに残しています（警告が出るだけで動きます。[移行計画の 1-5](../05-backlog/cloudflare-migration-plan.md#1-5-nextjs-16-に上げるd9)）。
 
 1. **CSP ヘッダーの付与** — 本番のみ nonce を生成。nonce はレスポンスだけでなく**リクエストヘッダーにも載せる**（Next.js のインラインスクリプトへの nonce 自動付与がリクエストヘッダーを参照するため）
 2. **セッションの更新** — Supabase の cookie をリフレッシュ

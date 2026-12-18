@@ -64,7 +64,7 @@ try {
   // ...
 } catch (error) {
   reportError(error, { scope: "createPost", userId: userData.id });
-  return { success: false, code: ActionErrorCode.UNKNOWN_ERROR, message: "..." };
+  return { success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: "..." };
 }
 ```
 

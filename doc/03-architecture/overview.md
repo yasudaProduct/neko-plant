@@ -61,6 +61,9 @@ Prisma は RLS をバイパスするため、**認可判定は Server Action / R
 2. `supabase.auth.getUser()` でログインユーザーを取得（`getSession()` は JWT 署名を検証しないため使わない）
 3. 取得した `auth_id` を使って Prisma でデータを読み書きし、所有者チェックを行う
 
+**業務ロジックは `src/core/` に移している途中です**（[core.md](./core.md)）。core に移した処理では、
+ログインの確認は Server Action の `getActor()`（中で `getUser()` を呼ぶ）で行い、所有者とロールの確認は core の中で行います。
+
 `src/lib/user-data.ts` の `getUserData()` は `role` を含むため、**あえて `"use server"` を付けていません**。
 `"use server"` ファイルに置くと、クライアントから任意の `authId` で呼び出せる無認証エンドポイントになるためです。
 
@@ -106,7 +109,8 @@ src/
 │   ├── posts/         投稿詳細・投稿フロー
 │   ├── zukan/         図鑑（検索・一覧）
 │   └── settings/      アカウント・プロフィール・猫の設定
-├── actions/      Server Actions（データ変更・取得）
+├── actions/      Server Actions（データ変更・取得）。中身は core に移し、薄い層にしていく
+├── core/         業務ロジック（DB の読み書き・認可）。web と API で共有し、Next.js に依存させない（core.md）
 ├── components/   共通UIコンポーネント（shadcn/ui ベース）
 ├── contexts/     React Context（AuthDialogContext など）
 ├── hooks/        カスタムフック
@@ -122,6 +126,7 @@ src/
 
 ## 関連ドキュメント
 
+- [core.md](./core.md) — 業務ロジック（`src/core/`）の設計ルール
 - [data-model.md](./data-model.md) — テーブル構成と共存実績の集計
 - [auth.md](./auth.md) — 認証フローと DB トリガー
 - [storage.md](./storage.md) — バケット構成とアップロード

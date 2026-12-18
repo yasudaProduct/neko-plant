@@ -4,7 +4,7 @@
 
 | 種別 | ツール | 対象 | コマンド |
 | --- | --- | --- | --- |
-| ユニット | Vitest | Server Actions、ライブラリ関数 | `npm test` |
+| ユニット | Vitest | core、Server Actions、ライブラリ関数 | `npm test` |
 | E2E | Playwright | 主要なユーザーフロー | `npm run e2e` |
 | DB | pgTAP | RLS・ストレージポリシー | `npm run test:db` |
 
@@ -19,12 +19,15 @@ npm run test:ui       # Vitest UI
 - 対象: `src/__test__/**/*.{test,spec}.{ts,tsx}`
 - 環境: `jsdom`、セットアップは `src/__test__/setup.ts`
 - Prisma / Supabase は**モック**してロジックを検証します
+- core（`src/core/`）は db を引数で受け取るので、`vi.mock` でモジュールを差し替えず、**モックの db をそのまま渡します**。
+  core に移した Server Actions のテストは「ログインの確認と、core の結果の変換」だけにします（[core.md](../03-architecture/core.md#テスト)）
 
 現在のカバー範囲:
 
 ```
 src/__test__/actions/  neko / plant / plant-identification / post / user の各 Server Action
-src/__test__/lib/      client-image
+src/__test__/core/     result（成功・失敗の形）/ neko（猫種の一覧）
+src/__test__/lib/      client-image / core-adapter / notion / pet / pg-pool-options / plant-name / report-error
 ```
 
 `.env.local` がない CI でも動くよう、`vitest.config.ts` が必須キーにデフォルト値を補完します。

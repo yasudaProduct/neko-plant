@@ -4,8 +4,7 @@
 > 全体の順番は [mobile-app-plan.md](./mobile-app-plan.md#2-全体の順番)、web の Cloudflare 移行は
 > [cloudflare-migration-plan.md](./cloudflare-migration-plan.md) にあります。
 >
-> §2 の core の設計ルールは、移行計画の Phase 1-2 で `src/core/` を作るときから適用します。
-> その最初の PR（1-2a）でルールを `03-architecture/` へ移し、本書からはリンクだけにします。
+> §2 の core の設計ルールは、移行計画の 1-2a で [03-architecture/core.md](../03-architecture/core.md) に移しました。
 
 ## 1. 構成
 
@@ -38,105 +37,10 @@ DB への2つの経路（[overview.md](../03-architecture/overview.md#最重要-
 
 ## 2. core の設計ルール
 
-API のフレームワークを後から選べるように、core を Next.js にも特定のフレームワークにも依存させません。
-
-| ルール | 理由 | 守らせ方 |
-| --- | --- | --- |
-| **`next/*` を import しない** | API の Worker は Next.js を使わない | ESLint の `no-restricted-imports` で禁止する（`src/core/**`、後に `packages/core`） |
-| 受け取るのは **db（`PrismaClient`）、認証済みユーザー、入力値だけ**。Request / Response、Cookie、フレームワーク固有のコンテキストには触れない | フレームワークの入出力に縛られない。Workers ではリクエストごとに db を作るので、db を引数で受け取れば core は接続の作り方を知らなくてよい | 関数の形を `(db, actor, input)` に揃える。core の外（`@/lib/supabase/*` など）の import も ESLint で禁止する。例外は zod と Prisma の生成物（型） |
-| エラーは HTTP ステータスではなく**ドメインのエラー**として返す | ステータスへの変換は API の仕事。Server Actions は `ActionResult` に変換する | 結果の型で返す。想定外の例外（DB の障害など）だけを throw する |
-| 入力の **zod スキーマは core に置く** | web とアプリ（API 経由）で同じ検証をする | core の関数の入口で `safeParse` する |
-| **認可（所有者チェックなど）は core で行う** | Prisma は RLS をバイパスする。呼び出し側が増えても確認漏れが起きないようにする | 認証済みユーザーを引数に取る関数の中で、所有者とロールを確かめる |
-
-このルールから、次のことも決まります。
-
-- **環境変数を読まない。** 必要な設定値（AI 判定のレート制限など）は引数で渡す。Workers と Node.js で環境変数の渡り方が違うため
-- **外部サービスを呼ばない。** Storage の削除、AI 判定の API、Notion、Webhook は呼び出し側で行う。core は「消すべき画像のパス」などを戻り値で返す
-- **`revalidatePath` とエラー通知（`reportError`）は呼び出し側で行う。** どちらも Next.js（`after()`）や Workers（`waitUntil`）に依存するため
-- **ロールは JWT のクレームではなく DB（`public.users.role`）から読む。** 今の `getUserData()` と同じ。ロールの変更をすぐに効かせるため
-
-### core に置くもの・置かないもの
-
-| 置くもの | 置かないもの |
-| --- | --- |
-| DB の読み書き、認可、集計（共存実績など） | UI、`revalidatePath`、Cookie・セッションの扱い |
-| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
-| 純粋な関数: 共存実績のランクと文言（`coexistence.ts`）、画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant-name.ts`） | 環境変数の読み取り |
-
-共存実績の文言を core に置くのは、**「危険と断定しない」表現を web とアプリで同じにする**ためです
-（[service-description.md](../01-product/service-description.md) §5）。
-
-AI 判定（今の `identifyPlantFromImage`）は、レート制限（DB）と判定結果の植物との突き合わせ（DB）を core に置き、
-AI の API の呼び出しは呼び出し側に置きます。
-
-### 関数の形（案）
-
-```ts
-// src/core/post/create-post.ts
-export const createPostInput = z.object({
-    images: z.array(z.object({ path: z.string(), plantIds: z.array(z.number().int()) })).min(1).max(MAX_POST_IMAGES),
-    petIds: z.array(z.number().int()).min(1).max(MAX_POST_PETS),
-    comment: z.string().max(MAX_POST_COMMENT_LENGTH).optional(),
-});
-export type CreatePostInput = z.input<typeof createPostInput>;
-
-export async function createPost(
-    db: Db,               // PrismaClient
-    actor: Actor,         // { authId: string }。Supabase の user id（JWT の sub）
-    input: CreatePostInput,
-): Promise<CoreResult<{ postId: number; revalidate: { plantIds: number[]; aliasId: string } }>> {
-    // 型は付けるが、実行時にも必ず検証する（Server Action にも API にも、信用できない値が届く）
-    const parsed = createPostInput.safeParse(input);
-    if (!parsed.success) return fail("VALIDATION_ERROR", "入力内容を確認してください。");
-
-    const me = await db.public_users.findUnique({ where: { auth_id: actor.authId } });
-    if (!me) return fail("AUTH_REQUIRED", "ユーザーが見つかりません。");
-    // 画像パスの再検証、自分の猫か、植物が実在するか、トランザクションでの作成……（今の createPost と同じ）
-}
-```
-
-```ts
-// src/actions/post-action.ts（web 側。薄い層）
-"use server";
-
-export async function createPost(input: CreatePostInput): Promise<ActionResult<{ postId: number }>> {
-    const actor = await getActor(); // supabase.auth.getUser() → { authId } | null
-    if (!actor) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, message: "ログインが必要です。" };
-
-    try {
-        const result = await core.createPost(getPrisma(), actor, input);
-        if (!result.ok) return toActionResult(result.error);
-
-        revalidatePath("/");
-        // 植物ページとプロフィールも result.value.revalidate を使って再検証する
-        return { success: true, message: "投稿しました。", data: { postId: result.value.postId } };
-    } catch (error) {
-        reportError(error, { scope: "createPost" });
-        return { success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: "投稿に失敗しました。" };
-    }
-}
-```
-
-### エラーの対応表
-
-今の `ActionErrorCode`（`src/types/common.ts`）はすでに HTTP に依存しないドメインのコードなので、core に移してそのまま使います。
-ユーザー向けのメッセージ（日本語）も core が返し、web とアプリで同じ文言を出します。
-
-| core のエラー | 意味 | Server Action | API |
-| --- | --- | --- | --- |
-| `AUTH_REQUIRED` | 未ログイン、またはユーザーが存在しない | `AUTH_REQUIRED` | 401 |
-| `FORBIDDEN` | 権限がない（管理者専用の操作など） | `FORBIDDEN` | 403 |
-| `NOT_FOUND` | 対象がない。**他人のものを操作しようとした場合も `NOT_FOUND` にする**（存在を明かさない。今の `deletePost` と同じ） | `NOT_FOUND` | 404 |
-| `VALIDATION_ERROR` | 入力が不正 | `VALIDATION_ERROR` | 400 |
-| `ALREADY_EXISTS` | 重複（植物名の正規化キーなど） | `ALREADY_EXISTS` | 409 |
-| `RATE_LIMITED` | 回数の上限に達した | `RATE_LIMITED` | 429 |
-| （想定外の例外） | DB の障害など。core は throw する | `INTERNAL_SERVER_ERROR` | 500 |
-
-### テスト
-
-core は db を引数で受け取るので、ユニットテストではモックの db をそのまま渡します（`vi.mock` でモジュールを差し替えない）。
-Server Actions のテストは「ログインの確認と、core の結果の変換」だけになります。
-Workers のランタイムでのテスト（`@cloudflare/vitest-pool-workers` など）は API を作るときに検討します。
+**[03-architecture/core.md](../03-architecture/core.md) に移しました（2026-12、移行計画の 1-2a）。正はそちらです。**
+core を Next.js にも特定のフレームワークにも依存させないこと、受け取るのは db・ログインしたユーザー・入力値だけにすること、
+認可を core で行うこと、エラーを業務上のエラーとして返し API が HTTP のステータスに変えること（[エラーの対応表](../03-architecture/core.md#エラーの対応表)）は、
+すべてそちらにあります。
 
 ## 3. モノレポ化
 
@@ -250,7 +154,7 @@ Sign in with Apple は web とアプリの両方に追加します（[mobile-app
 | ドメイン | `api.neko-and-plant.com` |
 | CORS | ブラウザからは呼ばせない（アプリ専用）。web は Server Actions を使い続ける |
 | レート制限 | 書き込み（投稿・通報・いいね）に掛ける。今の投稿にはレート制限がない（[growth-backlog.md](./growth-backlog.md) の G11） |
-| エラー | §2 の対応表で HTTP ステータスに変換する。本文は `{ code, message }` |
+| エラー | core の[エラーの対応表](../03-architecture/core.md#エラーの対応表)で HTTP ステータスに変換する。本文は `{ code, message }` |
 | ログと通知 | Workers Logs。エラー通知（`ERROR_WEBHOOK_URL`）は `ctx.waitUntil()` に渡して送る |
 
 ### エンドポイントの叩き台

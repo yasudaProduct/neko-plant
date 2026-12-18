@@ -18,7 +18,7 @@
 | **Prisma**（`DATABASE_URL`） | **バイパスする** | アプリのデータ読み書きのほぼ全て |
 | **Supabase クライアント**（anon key） | **適用される** | 認証、Storageへの直接アップロード |
 
-**Prisma は RLS をバイパスするため、認可判定は Server Action / RSC のコード側で明示的に行う必要があります。**
+**Prisma は RLS をバイパスするため、認可判定は Server Action / RSC（core に移した処理は core）のコード側で明示的に行う必要があります。**
 一方 anon key はクライアントに露出しており、攻撃者は PostgREST / Storage API を直接叩けます。
 RLS とストレージポリシーは「アプリが使わないから緩くてよい」ものではありません。
 
@@ -73,7 +73,8 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 
 ### ディレクトリ構造
 - `app/` - Next.js App Routerページとレイアウト（ページ固有のコンポーネントもここ）
-- `actions/` - データ変更のためのServer Actions
+- `actions/` - データ変更のためのServer Actions（中身は `core/` に移し、薄い層にしていく）
+- `core/` - 業務ロジック（DB の読み書き・認可）。web と API で共有し、Next.js に依存させない → [doc/03-architecture/core.md](./doc/03-architecture/core.md)
 - `components/` - 再利用可能UIコンポーネント（shadcn/ui使用）
 - `lib/supabase/` - Supabaseクライアント設定（client / server / middleware）
 - `hooks/` - カスタムReactフック
@@ -116,8 +117,9 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 - `getSession()` は JWT 署名を検証しないため認可に使わない。**必ず `getUser()`**
 - `role` など権限に関わる情報を返す関数を `"use server"` に置かない（クライアントから直接呼べる無認証エンドポイントになる）
 - クライアント由来の画像パスは `isValidOwnedImagePath()` で再検証する
+- **業務ロジックは `src/core/` に移している途中。** core の関数は `(db, actor, input)` を受け取り、認可も core の中で行う。core では `next/*`・`@supabase/*`・`@/`（相対パスで書く）・`process.env` を使わない（ESLint で禁止）。Server Action は `getActor()` → `getPrisma()` で core を呼ぶ → `toActionResult()` の薄い層にする
 
-→ [doc/02-development/coding-guidelines.md](./doc/02-development/coding-guidelines.md)
+→ [doc/02-development/coding-guidelines.md](./doc/02-development/coding-guidelines.md) / [doc/03-architecture/core.md](./doc/03-architecture/core.md)
 
 ### 本番環境
 
@@ -140,7 +142,7 @@ Vercelのボディ上限を避けるため、**ブラウザから Supabase Stora
 → [doc/03-architecture/ai-plant-identification.md](./doc/03-architecture/ai-plant-identification.md)
 
 ### テスト戦略
-- Server Actions は Vitest でユニットテスト（Prisma/Supabase はモック）
+- Server Actions は Vitest でユニットテスト（Prisma/Supabase はモック）。core はモックの db を引数で渡してテストする
 - 重要なユーザーフローは Playwright E2E。**タグ（`@public` / `@user` / `@admin` / `@mobile`）で振り分ける**ため、新規テストには必ずタグを付ける
 - RLS・ストレージポリシーは pgTAP で退行を検知
 → [doc/02-development/testing.md](./doc/02-development/testing.md)

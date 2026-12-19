@@ -5,7 +5,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { Plant } from "../types/plant";
 import { createClient } from "@/lib/supabase/server";
 import { MAX_PLANT_NAME_LENGTH, STORAGE_PATH } from "@/lib/const";
-import { clampPage, clampPageSize, clampSearchQuery, MAX_PLANT_PAGE_SIZE } from "@/lib/pagination";
+import { clampPage, clampPageSize, clampSearchQuery, MAX_PLANT_PAGE_SIZE } from "@/core/pagination";
 import { normalizePlantName } from "@/lib/plant-name";
 import { findPlantByNameKey } from "@/lib/plant-name-query";
 import { ActionErrorCode, ActionResult } from "@/types/common";

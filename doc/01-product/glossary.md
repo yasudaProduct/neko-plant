@@ -32,7 +32,7 @@
 ### 表示ランク
 
 共存実績の猫数に応じた4段階の表現（`many` / `some` / `few` / `none`）。
-閾値とメッセージは `src/lib/coexistence.ts` に集約されています。
+閾値とメッセージは `src/core/coexistence/rank.ts` に集約されています。
 
 | ランク | 猫数 | 表示 |
 | --- | --- | --- |

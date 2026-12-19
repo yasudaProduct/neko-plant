@@ -4,10 +4,19 @@ import {
     createPost,
     deletePost,
     getFeedPosts,
-    getPlantCoexistence,
+    getPost,
+    getPostsByPlant,
+    getPostsByUser,
     getSiteStats,
+    searchPosts,
     togglePostLike,
 } from '@/actions/post-action';
+import { getPost as getPostCore } from '@/core/post/get-post';
+import { getSiteStats as getSiteStatsCore } from '@/core/post/get-site-stats';
+import { listPosts } from '@/core/post/list-posts';
+import type { PostData } from '@/core/post/types';
+import { STORAGE_PATH } from '@/lib/const';
+import { getActor } from '@/lib/core-adapter';
 import { createClient } from '@/lib/supabase/server';
 import prisma from '@/lib/prisma';
 import { SupabaseClient, createClient as createAdminClient } from '@supabase/supabase-js';
@@ -53,8 +62,27 @@ vi.mock('@/lib/prisma', () => {
         $queryRaw: vi.fn(),
         $transaction: vi.fn().mockImplementation(callback => callback(prisma)),
     };
-    return { default: prisma };
+    // 読み取りは getPrisma() の db を core に渡す。書き込みは 1-2b の2つ目の PR まで default を直接使う
+    return { default: prisma, getPrisma: () => prisma };
 });
+
+// 読み取りの中身は core のテスト（src/__test__/core/post/）で確かめる。
+// ここでは、ログインしたユーザーと入力を core に渡すことと、画像のパスを公開 URL に変えることだけを見る
+vi.mock('@/lib/core-adapter', () => ({
+    getActor: vi.fn(),
+}));
+
+vi.mock('@/core/post/list-posts', () => ({
+    listPosts: vi.fn(),
+}));
+
+vi.mock('@/core/post/get-post', () => ({
+    getPost: vi.fn(),
+}));
+
+vi.mock('@/core/post/get-site-stats', () => ({
+    getSiteStats: vi.fn(),
+}));
 
 // Supabaseクライアントのモック
 vi.mock('@/lib/supabase/server', () => ({
@@ -120,69 +148,125 @@ describe('Post Actions', () => {
         vi.clearAllMocks();
     });
 
-    describe('getFeedPosts', () => {
-        it('投稿をPost型にマッピングして返す', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findUnique).mockResolvedValue(mockPublicUser as any);
-            vi.mocked(prisma.posts.count).mockResolvedValue(1);
-            vi.mocked(prisma.posts.findMany).mockResolvedValue([
-                {
-                    id: 10,
-                    comment: 'テスト投稿',
-                    created_at: new Date('2026-07-01'),
-                    users: { id: 1, alias_id: 'testuser', name: 'テストユーザー', image: null },
-                    post_plants: [
-                        { plant_id: 5, plants: { id: 5, name: 'パキラ' } },
-                    ],
-                    post_pets: [
-                        { pets: { id: 3, name: 'ミケ', image: null, neko: { id: 1, name: '雑種' } } },
-                    ],
-                    post_images: [{ image_url: 'auth/10/1_a.png' }],
-                    post_likes: [{ id: 100 }],
-                    _count: { post_likes: 2 },
-                },
-            ] as any);
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([
-                { plant_id: 5, cat_count: BigInt(4) },
-            ] as any);
+    describe('読み取り', () => {
+        const actor = { authId: mockUser.id };
 
-            const result = await getFeedPosts(1, 10);
+        /** core が返す投稿 (画像は Storage の中のパス) */
+        const postData: PostData = {
+            id: 10,
+            comment: 'テスト投稿',
+            createdAt: new Date('2026-07-01'),
+            imagePaths: ['auth/10/1_a.png', 'auth/10/2_b.png'],
+            plants: [{ id: 5, name: 'パキラ', catCount: 4 }],
+            pets: [{ id: 3, name: 'ミケ', imagePath: 'auth/mike.png', neko: { id: 1, name: '雑種' } }],
+            user: { aliasId: 'testuser', name: 'テストユーザー', imagePath: 'auth/profile.png' },
+            likeCount: 2,
+            likedByMe: true,
+            isMine: true,
+        };
 
-            expect(result.totalCount).toBe(1);
-            expect(result.posts).toHaveLength(1);
+        describe('getFeedPosts', () => {
+            it('ログインしたユーザーと page・pageSize を core に渡し、画像のパスを公開 URL にして返す', async () => {
+                vi.mocked(getActor).mockResolvedValue(actor);
+                vi.mocked(listPosts).mockResolvedValue({ posts: [postData], totalCount: 21 });
 
-            const post = result.posts[0];
-            expect(post.id).toBe(10);
-            expect(post.imageUrls[0]).toContain('/storage/v1/object/public/posts/auth/10/1_a.png');
-            expect(post.plants).toEqual([{ id: 5, name: 'パキラ', catCount: 4 }]);
-            expect(post.pets[0].name).toBe('ミケ');
-            expect(post.likeCount).toBe(2);
-            expect(post.likedByMe).toBe(true);
-            expect(post.isMine).toBe(true);
+                const result = await getFeedPosts(2, 10);
+
+                expect(listPosts).toHaveBeenCalledWith(prisma, actor, { page: 2, pageSize: 10 });
+                expect(result).toEqual({
+                    totalCount: 21,
+                    posts: [{
+                        id: 10,
+                        comment: 'テスト投稿',
+                        createdAt: new Date('2026-07-01'),
+                        imageUrls: [STORAGE_PATH.POST + 'auth/10/1_a.png', STORAGE_PATH.POST + 'auth/10/2_b.png'],
+                        plants: [{ id: 5, name: 'パキラ', catCount: 4 }],
+                        pets: [{ id: 3, name: 'ミケ', imageSrc: STORAGE_PATH.USER_PET + 'auth/mike.png', neko: { id: 1, name: '雑種' } }],
+                        user: { aliasId: 'testuser', name: 'テストユーザー', imageSrc: STORAGE_PATH.USER_PROFILE + 'auth/profile.png' },
+                        likeCount: 2,
+                        likedByMe: true,
+                        isMine: true,
+                    }],
+                });
+                // 画面に渡す投稿には、core の画像のパスを含めない
+                expect(result.posts[0]).not.toHaveProperty('imagePaths');
+            });
+
+            it('画像のパスが無ければ、画像の URL も undefined にする', async () => {
+                vi.mocked(getActor).mockResolvedValue(actor);
+                vi.mocked(listPosts).mockResolvedValue({
+                    posts: [{
+                        ...postData,
+                        pets: [{ id: 3, name: 'ミケ' }],
+                        user: { aliasId: 'testuser', name: 'テストユーザー' },
+                    }],
+                    totalCount: 1,
+                });
+
+                const [post] = (await getFeedPosts()).posts;
+
+                expect(post.pets[0].imageSrc).toBeUndefined();
+                expect(post.user.imageSrc).toBeUndefined();
+            });
+
+            it('未ログインなら actor を null で渡し、page と pageSize は既定の 1 と 12 にする', async () => {
+                vi.mocked(getActor).mockResolvedValue(null);
+                vi.mocked(listPosts).mockResolvedValue({ posts: [], totalCount: 0 });
+
+                const result = await getFeedPosts();
+
+                expect(listPosts).toHaveBeenCalledWith(prisma, null, { page: 1, pageSize: 12 });
+                expect(result).toEqual({ posts: [], totalCount: 0 });
+            });
         });
-    });
 
-    describe('getPlantCoexistence', () => {
-        it('投稿数とユニーク猫数を返す', async () => {
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([
-                { post_count: BigInt(12), cat_count: BigInt(7) },
-            ] as any);
+        describe('絞り込みのある一覧', () => {
+            it.each([
+                ['getPostsByPlant', () => getPostsByPlant(5, 2, 4), { plantId: 5, page: 2, pageSize: 4 }],
+                ['getPostsByUser', () => getPostsByUser(1, 1, 30), { userId: 1, page: 1, pageSize: 30 }],
+                ['searchPosts', () => searchPosts('パキラ', 2, 3, 12), { query: 'パキラ', nekoSpeciesId: 2, page: 3, pageSize: 12 }],
+                ['searchPosts (猫種なし)', () => searchPosts('パキラ'), { query: 'パキラ', nekoSpeciesId: undefined, page: 1, pageSize: 12 }],
+            ])('%s は絞り込みの条件を core に渡す', async (_, call, input) => {
+                vi.mocked(getActor).mockResolvedValue(actor);
+                vi.mocked(listPosts).mockResolvedValue({ posts: [postData], totalCount: 1 });
 
-            const result = await getPlantCoexistence(5);
+                const result = await call();
 
-            expect(result).toEqual({ postCount: 12, catCount: 7 });
+                expect(listPosts).toHaveBeenCalledWith(prisma, actor, input);
+                expect(result.posts[0].imageUrls[0]).toBe(STORAGE_PATH.POST + 'auth/10/1_a.png');
+            });
         });
-    });
 
-    describe('getSiteStats', () => {
-        it('サイト全体の集計を返す', async () => {
-            vi.mocked(prisma.posts.count).mockResolvedValue(30);
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([{ cat_count: BigInt(9) }] as any);
-            vi.mocked(prisma.plants.count).mockResolvedValue(15);
+        describe('getPost', () => {
+            it('ログインしたユーザーと投稿の ID を core に渡し、画像のパスを公開 URL にして返す', async () => {
+                vi.mocked(getActor).mockResolvedValue(actor);
+                vi.mocked(getPostCore).mockResolvedValue(postData);
 
-            const result = await getSiteStats();
+                const result = await getPost(10);
 
-            expect(result).toEqual({ postCount: 30, catCount: 9, plantCount: 15 });
+                expect(getPostCore).toHaveBeenCalledWith(prisma, actor, { postId: 10 });
+                expect(result?.imageUrls).toEqual([STORAGE_PATH.POST + 'auth/10/1_a.png', STORAGE_PATH.POST + 'auth/10/2_b.png']);
+                expect(result?.user.imageSrc).toBe(STORAGE_PATH.USER_PROFILE + 'auth/profile.png');
+            });
+
+            it('投稿が無ければ undefined を返す', async () => {
+                vi.mocked(getActor).mockResolvedValue(null);
+                vi.mocked(getPostCore).mockResolvedValue(null);
+
+                await expect(getPost(999)).resolves.toBeUndefined();
+            });
+        });
+
+        describe('getSiteStats', () => {
+            it('getPrisma() の db で core の集計を呼び、その結果を返す', async () => {
+                const stats = { postCount: 30, catCount: 9, plantCount: 15 };
+                vi.mocked(getSiteStatsCore).mockResolvedValue(stats);
+
+                const result = await getSiteStats();
+
+                expect(getSiteStatsCore).toHaveBeenCalledWith(prisma);
+                expect(result).toEqual(stats);
+            });
         });
     });
 

@@ -21,7 +21,7 @@
 | # | 作業 | 詳細 | 状態 |
 | --- | --- | --- | --- |
 | 0 | 移行計画 Phase 0 の PoC。Prisma を 7.10.1 に固定したままでよいかも確認する | [移行計画](./cloudflare-migration-plan.md) の Phase 0 | **済み（2026-12-12）。移行を進めると判断した**（[結果](./cloudflare-migration-plan.md#phase-0-の結果2026-12-12)）。Prisma の生成物は、Workers 用のビルドのときだけ Workers 用の生成物に差し替える形に決めた（P9。2026-12-13 に Next.js 16 の調査の結果で変更）。Phase 1 に 1-5（Next.js 16 への更新）を足した。P3・P4・P5 はダッシュボードでの確認が残っている |
-| 1 | Vercel のまま入れる両対応の変更: 1-1 Prisma 7、1-2 `src/core/` を作り Server Actions の中身を移す、1-3 `after()`、1-4 Notion の fetch、1-5 Next.js 16 への更新 | 移行計画の Phase 1 | 1-1・1-3・1-4 は本番に出した（[#136](https://github.com/yasudaProduct/neko-plant/pull/136)）。Next.js の 15.5.29 への更新（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)）も本番に出した（[#139](https://github.com/yasudaProduct/neko-plant/pull/139)）。1-5（Next.js 16.5.2 への更新）は 1-2 より先に行い、本番に出した（[#141](https://github.com/yasudaProduct/neko-plant/pull/141)）。当初の 1-6（Prisma の生成物）は Phase 2 に移した |
+| 1 | Vercel のまま入れる両対応の変更: 1-1 Prisma 7、1-2 `src/core/` を作り Server Actions の中身を移す、1-3 `after()`、1-4 Notion の fetch、1-5 Next.js 16 への更新 | 移行計画の Phase 1 | 1-1・1-3・1-4 は本番に出した（[#136](https://github.com/yasudaProduct/neko-plant/pull/136)）。Next.js の 15.5.29 への更新（[#137](https://github.com/yasudaProduct/neko-plant/pull/137)）も本番に出した（[#139](https://github.com/yasudaProduct/neko-plant/pull/139)）。1-5（Next.js 16.5.2 への更新）は 1-2 より先に行い、本番に出した（[#141](https://github.com/yasudaProduct/neko-plant/pull/141)）。1-2 は、1-2a（`src/core/` の土台と猫種の一覧）を本番に出した（[#144](https://github.com/yasudaProduct/neko-plant/pull/144)）。1-2b の1つ目（投稿の読み取り）は develop にマージした（[#145](https://github.com/yasudaProduct/neko-plant/pull/145)）。当初の 1-6（Prisma の生成物）は Phase 2 に移した |
 | 2 | web の Cloudflare 移行 | 移行計画の Phase 2〜5 | 未着手 |
 | 3 | モノレポ化（npm workspaces）。まず `apps/web` と `packages/core` だけ作る。`apps/api` はフレームワークが決まってから | [api-plan.md §3](./api-plan.md#3-モノレポ化) | 未着手 |
 | 4 | ストア審査に必要な機能を web に先に入れる（1〜3 と並行してよい） | [§3](#3-ストア審査に必要な機能) | 未着手 |
@@ -66,7 +66,7 @@ Google Play の要件（UGC ポリシー、アカウント削除）は未確認�
   投稿の非表示とユーザーの利用停止は、`posts` と `users` に列を足す
 - **マイグレーションの規則に従う**: 同じマイグレーションで RLS を有効にし、`supabase/tests/01_rls_structure.sql` のテーブル一覧・ポリシー・
   一意インデックス（第7節）・`plan()` を更新する（[database.md](../04-operations/database.md)、[security.md](../03-architecture/security.md)）
-- 非表示にした投稿は一覧・検索・詳細に出さず、**共存実績の集計からも外す**（`getPlantCoexistence` などの生 SQL の集計も含む）
+- 非表示にした投稿は一覧・検索・詳細に出さず、**共存実績の集計からも外す**（`countCoexistence()`・`getSiteStats()`・植物の一覧の並び替えなど、生 SQL の集計も含む）
 - ブロックは見る人ごとの絞り込みで、共存実績の集計には影響させない
 - 利用停止は DB の列で判定し、core が書き込みのたびに確かめる（JWT は失効まで有効なため。[api-plan.md §5](./api-plan.md#5-認証)）。
   Supabase Auth 側でもログインを止めるかは実装時に決める
@@ -118,7 +118,7 @@ Google Play の要件（UGC ポリシー、アカウント削除）は未確認�
 ### 守ること
 
 - **安全性の表現は web と同じにする。** 「危険」と断定せず、投稿がない植物は「情報がない」と表現する。
-  文言は core に移す共存実績のロジック（今の `src/lib/coexistence.ts`）を使う（[service-description.md](../01-product/service-description.md) §5）
+  文言は core にある共存実績のロジック（`src/core/coexistence/rank.ts`）を使う（[service-description.md](../01-product/service-description.md) §5）
 - 画像は Storage へ直接アップロードし、API にはパスだけを送る（[api-plan.md §4](./api-plan.md#4-画像)）
 - アプリには anon key だけを埋め込む。anon key は公開される前提の鍵で、守りは RLS とストレージポリシーが担う（[security.md](../03-architecture/security.md)）。
   **service role key はアプリに入れない**

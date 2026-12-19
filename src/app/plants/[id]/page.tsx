@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPlant, getPlants } from "@/actions/plant-action";
 import { getPostsByPlant } from "@/actions/post-action";
 import { getUserData } from "@/lib/user-data";
-import { getCoexistenceMessage, getCoexistenceRank } from "@/lib/coexistence";
+import { getCoexistenceMessage, getCoexistenceRank } from "@/core/coexistence/rank";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { Button } from "@/components/ui/button";
 import JsonLd from "@/components/JsonLd";

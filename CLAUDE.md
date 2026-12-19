@@ -69,7 +69,7 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 → [doc/03-architecture/data-model.md](./doc/03-architecture/data-model.md)
 
 ### 共存実績の集計
-植物ごとの「共存実績」は `post_plants` と `post_pets` を結合した **ユニークな pet_id の数** で算出する（同一ユーザーの重複投稿で水増しされない）。閾値は `src/lib/coexistence.ts` (50+/10+/1+/0 の4ランク)。
+植物ごとの「共存実績」は `post_plants` と `post_pets` を結合した **ユニークな pet_id の数** で算出する（同一ユーザーの重複投稿で水増しされない）。閾値は `src/core/coexistence/rank.ts` (50+/10+/1+/0 の4ランク)。
 
 ### ディレクトリ構造
 - `app/` - Next.js App Routerページとレイアウト（ページ固有のコンポーネントもここ）

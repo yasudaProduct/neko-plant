@@ -1,55 +1,41 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import prisma from "@/lib/prisma";
 import { getNekoSpecies } from "@/actions/neko-action";
-// Prismaのモック
-vi.mock('@/lib/prisma', () => ({
-    default: {
-        neko: {
-            findMany: vi.fn(),
-        }
-    },
+import type { Db } from "@/core/db";
+import { listNekoSpecies } from "@/core/neko/list-neko-species";
+import { getPrisma } from "@/lib/prisma";
+
+// 猫種の一覧の中身は core のテスト（src/__test__/core/neko/）で確かめる。
+// ここでは、getPrisma() の db を core に渡して、その結果を返すことだけを見る
+vi.mock("@/lib/prisma", () => ({
+    getPrisma: vi.fn(),
 }));
 
-describe('Neko Actions', () => {
+vi.mock("@/core/neko/list-neko-species", () => ({
+    listNekoSpecies: vi.fn(),
+}));
+
+describe("Neko Actions", () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    describe('getNekoSpecies', () => {
-        it('猫一覧が取得できること', async () => {
-
+    describe("getNekoSpecies", () => {
+        it("getPrisma() の db で core の猫種の一覧を呼び、その結果を返す", async () => {
             // Arrange
-            const mockNeko = [
-                {
-                    id: 1,
-                    name: 'テスト猫1',
-                    created_at: new Date(),
-                    image: null,
-                },
-                {
-                    id: 2,
-                    name: 'テスト猫2',
-                    created_at: new Date(),
-                    image: null,
-                },
+            const db = {} as Db;
+            vi.mocked(getPrisma).mockReturnValue(db);
+            const species = [
+                { id: 1, name: "テスト猫1" },
+                { id: 2, name: "テスト猫2" },
             ];
-            vi.mocked(prisma.neko.findMany).mockResolvedValue(mockNeko);
+            vi.mocked(listNekoSpecies).mockResolvedValue(species);
 
             // Act
             const result = await getNekoSpecies();
 
             // Assert
-            expect(result).toEqual([
-                {
-                    id: 1,
-                    name: 'テスト猫1',
-                },
-                {
-                    id: 2,
-                    name: 'テスト猫2',
-                },
-            ]);
-
+            expect(listNekoSpecies).toHaveBeenCalledWith(db);
+            expect(result).toEqual(species);
         });
     });
 });

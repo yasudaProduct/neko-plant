@@ -1,3 +1,8 @@
+import type { ErrorCode } from "@/core/result";
+
+// エラーのコードは core に移した（src/core/result.ts）。Server Actions とクライアントは今までの名前で使う
+export { ErrorCode as ActionErrorCode } from "@/core/result";
+
 export type ActionResult<T = undefined> = {
     success: true;
     title?: string;
@@ -5,21 +10,11 @@ export type ActionResult<T = undefined> = {
     data?: T;
 } | {
     success: false;
-    code: ActionErrorCode;
+    code: ErrorCode;
     title?: string;
     message?: string;
     data?: T;
 };
-
-export enum ActionErrorCode {
-    AUTH_REQUIRED = "AUTH_REQUIRED",
-    FORBIDDEN = "FORBIDDEN",
-    VALIDATION_ERROR = "VALIDATION_ERROR",
-    ALREADY_EXISTS = "ALREADY_EXISTS",
-    INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR",
-    NOT_FOUND = "NOT_FOUND",
-    RATE_LIMITED = "RATE_LIMITED",
-}
 
 export type ActionParams<T> = {
     params: T;

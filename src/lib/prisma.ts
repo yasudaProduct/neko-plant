@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 // scripts/e2e-seed.ts（tsx）と e2e/（Playwright）からも読み込まれるので、パスの別名（@/）を使わず相対パスで書く
+import { dbOmit, type Db } from "../core/db";
 import { PrismaClient } from "../generated/prisma/client";
 import { pgPoolOptions } from "./pg-pool-options";
 
@@ -26,20 +27,9 @@ const prisma = new PrismaClient({
                 level: 'error',
             },
         ],
-    // auth.users のパスワードハッシュ・各種トークンは全クエリで既定除外する。
-    // 将来 "use server" から auth_users を返しても、アカウント乗っ取りに直結する
-    // これらの値が誤ってクライアントへ漏れないようにするための多層防御。
-    omit: {
-        auth_users: {
-            encrypted_password: true,
-            confirmation_token: true,
-            recovery_token: true,
-            email_change_token_new: true,
-            email_change_token_current: true,
-            phone_change_token: true,
-            reauthentication_token: true,
-        }
-    }
+    // auth.users のパスワードハッシュ・各種トークンを全クエリで既定除外する設定。
+    // API の Worker と同じ守りにするため core に置いている（中身と理由は src/core/db.ts）
+    omit: dbOmit,
 });
 
 // prisma.$on("query", (e: Prisma.QueryEvent) => {
@@ -49,4 +39,13 @@ const prisma = new PrismaClient({
 //     console.log("Target: " + e.target);
 // });
 
+/**
+ * core に渡す db を返す。今は Node.js のシングルトンを返すだけ。
+ * Workers では接続をリクエストをまたいで使えないので、移行計画の 2-3 でリクエストごとのクライアントを返す経路を足す。
+ */
+export function getPrisma(): Db {
+    return prisma;
+}
+
+// default export は、core への移行が終わる 1-2e で消す。新しいコードは getPrisma() を使う
 export default prisma;

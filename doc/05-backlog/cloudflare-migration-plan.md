@@ -386,7 +386,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 「ログインユーザーの取得 → core の呼び出し → `revalidatePath` と `ActionResult` への変換」だけの薄い層にします。
 core はモノレポ化のときに `packages/core` へ移し、API の Worker からも使います。
 **core の設計ルール（`next/*` を import しない、受け取るのは db・認証済みユーザー・入力値だけ、など）は
-[api-plan.md の §2](./api-plan.md#2-core-の設計ルール) が正**です。ここには書き写しません。
+[03-architecture/core.md](../03-architecture/core.md) が正**です（1-2a で api-plan.md から移しました）。ここには書き写しません。
 
 **D1 との関係**: core は db を引数で受け取るので、「リクエストごとにクライアントを作る」かどうかは呼び出し側だけの問題になります。
 呼び出し側は `getPrisma()`（`src/lib/prisma.ts`）で db を取得して core に渡します。この段階の `getPrisma()` は今のシングルトンを返すだけで、

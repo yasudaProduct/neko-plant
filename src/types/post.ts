@@ -1,4 +1,10 @@
+import type { PostPlant } from "@/core/post/types";
 import { NekoSpecies } from "./neko";
+
+// core が返す型（中身は src/core/）。web の import は今のまま使えるように再 export する
+export type { PlantCoexistence } from "@/core/coexistence/count-coexistence";
+export type { SiteStats } from "@/core/post/get-site-stats";
+export type { PostPlant };
 
 export type PostUser = {
     aliasId: string;
@@ -13,13 +19,10 @@ export type PostPet = {
     neko?: NekoSpecies;
 };
 
-export type PostPlant = {
-    id: number;
-    name: string;
-    /** この植物と暮らすユニークな猫の数 (共存バッジ表示用) */
-    catCount: number;
-};
-
+/**
+ * 画面に渡す投稿。core の PostData（src/core/post/types.ts）の画像のパスを、
+ * 公開 URL にしたもの（src/actions/post-action.ts で変える）
+ */
 export type Post = {
     id: number;
     comment?: string;
@@ -31,21 +34,6 @@ export type Post = {
     likeCount: number;
     likedByMe: boolean;
     isMine: boolean;
-};
-
-/** 植物ごとの共存実績サマリー */
-export type PlantCoexistence = {
-    /** 投稿数 */
-    postCount: number;
-    /** 投稿に紐づくユニークな猫の数 */
-    catCount: number;
-};
-
-/** サイト全体の集計 (ヒーロー・図鑑ヘッダー用) */
-export type SiteStats = {
-    postCount: number;
-    catCount: number;
-    plantCount: number;
 };
 
 /** 投稿から自動集計されるユーザーの植物コレクション */

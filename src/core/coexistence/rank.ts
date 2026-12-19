@@ -1,5 +1,6 @@
 // 共存実績の表示ランク (doc/01-product/service-description.md §5.3)
 // 「危険」と断定せず、情報が無い場合は「情報がない」と表現する。
+// web とアプリで同じ文言にするため core に置く。ブラウザ向けのコンポーネントからも読むので、何も import しない
 
 export type CoexistenceRank = "many" | "some" | "few" | "none";
 

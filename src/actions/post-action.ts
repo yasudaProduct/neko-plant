@@ -1,10 +1,14 @@
 "use server";
 
-import prisma from "@/lib/prisma";
-import { Prisma } from "@/generated/prisma/client";
+import prisma, { getPrisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createClientAdmin } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
+import { getPost as getPostCore } from "@/core/post/get-post";
+import { getSiteStats as getSiteStatsCore } from "@/core/post/get-site-stats";
+import { listPosts, type ListPostsInput } from "@/core/post/list-posts";
+import type { PostData } from "@/core/post/types";
+import { getActor } from "@/lib/core-adapter";
 import {
     MAX_POST_COMMENT_LENGTH,
     MAX_POST_IMAGES,
@@ -13,161 +17,58 @@ import {
     STORAGE_PATH,
 } from "@/lib/const";
 import { isValidOwnedImagePath } from "@/lib/storage-path";
-import { clampPage, clampPageSize, clampSearchQuery } from "@/lib/pagination";
 import { ActionErrorCode, ActionResult } from "@/types/common";
-import { PlantCoexistence, Post, SiteStats } from "@/types/post";
+import { Post, SiteStats } from "@/types/post";
 import { reportError } from "@/lib/report-error";
 
-/** ログイン中ユーザーの public.users レコードを取得する (未ログインなら null) */
-async function getCurrentPublicUser() {
-    const supabase = await createClient();
+// 読み取りの中身は core（src/core/post/）にある。ここでは、ログインしたユーザーを渡して core を呼び、
+// 画像のパスを公開 URL に変えて返すだけにする（doc/03-architecture/core.md）
 
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-        return null;
-    }
-
-    return prisma.public_users.findUnique({
-        where: {
-            auth_id: user.id,
-        },
-    });
-}
-
-/** 投稿の取得に共通で使う include (myUserId は likedByMe 判定用。未ログインは -1) */
-function postInclude(myUserId: number) {
-    return {
-        users: {
-            select: {
-                id: true,
-                alias_id: true,
-                name: true,
-                image: true,
-            },
-        },
-        post_plants: {
-            include: {
-                plants: {
-                    select: {
-                        id: true,
-                        name: true,
-                    },
-                },
-            },
-            orderBy: { id: "asc" as const },
-        },
-        post_pets: {
-            include: {
-                pets: {
-                    include: {
-                        neko: true,
-                    },
-                },
-            },
-            orderBy: { id: "asc" as const },
-        },
-        post_images: {
-            orderBy: { order: "asc" as const },
-        },
-        post_likes: {
-            where: { user_id: myUserId },
-            select: { id: true },
-        },
-        _count: {
-            select: { post_likes: true },
-        },
-    };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mapToPost(post: any, myUserId: number, catCountMap: Map<number, number>): Post {
+/** core の投稿（画像は Storage の中のパス）を、画面に渡す形（画像は公開 URL）に変える */
+function toPost(post: PostData): Post {
     return {
         id: post.id,
-        comment: post.comment ?? undefined,
-        createdAt: post.created_at,
-        imageUrls: post.post_images.map((image: { image_url: string }) => STORAGE_PATH.POST + image.image_url),
-        plants: post.post_plants.map((postPlant: { plants: { id: number, name: string } }) => ({
-            id: postPlant.plants.id,
-            name: postPlant.plants.name,
-            catCount: catCountMap.get(postPlant.plants.id) ?? 0,
-        })),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        pets: post.post_pets.map((postPet: any) => ({
-            id: postPet.pets.id,
-            name: postPet.pets.name,
-            imageSrc: postPet.pets.image ? STORAGE_PATH.USER_PET + postPet.pets.image : undefined,
-            neko: postPet.pets.neko ?? undefined,
+        comment: post.comment,
+        createdAt: post.createdAt,
+        imageUrls: post.imagePaths.map((path) => STORAGE_PATH.POST + path),
+        plants: post.plants,
+        pets: post.pets.map((pet) => ({
+            id: pet.id,
+            name: pet.name,
+            imageSrc: pet.imagePath ? STORAGE_PATH.USER_PET + pet.imagePath : undefined,
+            neko: pet.neko,
         })),
         user: {
-            aliasId: post.users.alias_id,
-            name: post.users.name,
-            imageSrc: post.users.image ? STORAGE_PATH.USER_PROFILE + post.users.image : undefined,
+            aliasId: post.user.aliasId,
+            name: post.user.name,
+            imageSrc: post.user.imagePath ? STORAGE_PATH.USER_PROFILE + post.user.imagePath : undefined,
         },
-        likeCount: post._count.post_likes,
-        likedByMe: post.post_likes.length > 0,
-        isMine: post.users.id === myUserId,
+        likeCount: post.likeCount,
+        likedByMe: post.likedByMe,
+        isMine: post.isMine,
     };
 }
 
-/** 植物IDごとのユニーク共存猫数を一括取得 (投稿カードのバッジ用) */
-async function fetchCatCountMap(plantIds: number[]): Promise<Map<number, number>> {
-    if (plantIds.length === 0) {
-        return new Map();
-    }
+async function findPosts(input: ListPostsInput): Promise<{ posts: Post[], totalCount: number }> {
+    const actor = await getActor();
+    const { posts, totalCount } = await listPosts(getPrisma(), actor, input);
 
-    const rows = await prisma.$queryRaw<{ plant_id: number, cat_count: bigint }[]>(Prisma.sql`
-        SELECT ppl.plant_id, COUNT(DISTINCT ppe.pet_id) AS cat_count
-        FROM post_plants ppl
-        LEFT JOIN post_pets ppe ON ppe.post_id = ppl.post_id
-        WHERE ppl.plant_id IN (${Prisma.join(plantIds)})
-        GROUP BY ppl.plant_id
-    `);
-
-    return new Map(rows.map((row) => [Number(row.plant_id), Number(row.cat_count)]));
-}
-
-async function findPosts(where: Prisma.postsWhereInput, page: number, pageSize: number): Promise<{ posts: Post[], totalCount: number }> {
-    // 公開アクションのため、外部から渡る page/pageSize を必ず丸める (DoS・DB例外対策)
-    const safePage = clampPage(page);
-    const safePageSize = clampPageSize(pageSize);
-
-    const me = await getCurrentPublicUser();
-    const myUserId = me?.id ?? -1;
-
-    const [totalCount, postsData] = await Promise.all([
-        prisma.posts.count({ where }),
-        prisma.posts.findMany({
-            where,
-            include: postInclude(myUserId),
-            orderBy: { created_at: "desc" },
-            skip: (safePage - 1) * safePageSize,
-            take: safePageSize,
-        }),
-    ]);
-
-    const plantIds = [...new Set(postsData.flatMap((post) => post.post_plants.map((postPlant) => postPlant.plant_id)))];
-    const catCountMap = await fetchCatCountMap(plantIds);
-
-    return {
-        posts: postsData.map((post) => mapToPost(post, myUserId, catCountMap)),
-        totalCount,
-    };
+    return { posts: posts.map(toPost), totalCount };
 }
 
 /** フィード (新着順の全投稿) を取得する */
 export async function getFeedPosts(page: number = 1, pageSize: number = 12): Promise<{ posts: Post[], totalCount: number }> {
-    return findPosts({}, page, pageSize);
+    return findPosts({ page, pageSize });
 }
 
 /** 植物に紐づく投稿を取得する (植物ページのギャラリー) */
 export async function getPostsByPlant(plantId: number, page: number = 1, pageSize: number = 12): Promise<{ posts: Post[], totalCount: number }> {
-    return findPosts({ post_plants: { some: { plant_id: plantId } } }, page, pageSize);
+    return findPosts({ plantId, page, pageSize });
 }
 
 /** ユーザーの投稿を取得する (プロフィールの投稿グリッド) */
 export async function getPostsByUser(userId: number, page: number = 1, pageSize: number = 12): Promise<{ posts: Post[], totalCount: number }> {
-    return findPosts({ user_id: userId }, page, pageSize);
+    return findPosts({ userId, page, pageSize });
 }
 
 /** 投稿を検索する (植物名・コメント・猫種で絞り込み) */
@@ -177,79 +78,20 @@ export async function searchPosts(
     page: number = 1,
     pageSize: number = 12
 ): Promise<{ posts: Post[], totalCount: number }> {
-    const trimmedQuery = clampSearchQuery(query);
-
-    const conditions: Prisma.postsWhereInput[] = [];
-
-    if (trimmedQuery !== "") {
-        conditions.push({
-            OR: [
-                { comment: { contains: trimmedQuery, mode: "insensitive" } },
-                { post_plants: { some: { plants: { name: { contains: trimmedQuery, mode: "insensitive" } } } } },
-            ],
-        });
-    }
-
-    if (nekoSpeciesId != null) {
-        conditions.push({
-            post_pets: { some: { pets: { neko_id: nekoSpeciesId } } },
-        });
-    }
-
-    return findPosts(conditions.length > 0 ? { AND: conditions } : {}, page, pageSize);
+    return findPosts({ query, nekoSpeciesId, page, pageSize });
 }
 
 /** 投稿を1件取得する */
 export async function getPost(postId: number): Promise<Post | undefined> {
-    const me = await getCurrentPublicUser();
-    const myUserId = me?.id ?? -1;
+    const actor = await getActor();
+    const post = await getPostCore(getPrisma(), actor, { postId });
 
-    const post = await prisma.posts.findUnique({
-        where: { id: postId },
-        include: postInclude(myUserId),
-    });
-
-    if (!post) {
-        return undefined;
-    }
-
-    const catCountMap = await fetchCatCountMap(post.post_plants.map((postPlant) => postPlant.plant_id));
-
-    return mapToPost(post, myUserId, catCountMap);
-}
-
-/** 植物の共存実績 (投稿数・ユニーク猫数) を集計する */
-export async function getPlantCoexistence(plantId: number): Promise<PlantCoexistence> {
-    const rows = await prisma.$queryRaw<{ post_count: bigint, cat_count: bigint }[]>(Prisma.sql`
-        SELECT COUNT(DISTINCT ppl.post_id) AS post_count, COUNT(DISTINCT ppe.pet_id) AS cat_count
-        FROM post_plants ppl
-        LEFT JOIN post_pets ppe ON ppe.post_id = ppl.post_id
-        WHERE ppl.plant_id = ${plantId}
-    `);
-
-    const row = rows[0];
-
-    return {
-        postCount: row ? Number(row.post_count) : 0,
-        catCount: row ? Number(row.cat_count) : 0,
-    };
+    return post ? toPost(post) : undefined;
 }
 
 /** サイト全体の集計 (投稿数・観測された猫数・収録植物数) */
 export async function getSiteStats(): Promise<SiteStats> {
-    const [postCount, catRows, plantCount] = await Promise.all([
-        prisma.posts.count(),
-        prisma.$queryRaw<{ cat_count: bigint }[]>(Prisma.sql`
-            SELECT COUNT(DISTINCT pet_id) AS cat_count FROM post_pets
-        `),
-        prisma.plants.count(),
-    ]);
-
-    return {
-        postCount,
-        catCount: catRows[0] ? Number(catRows[0].cat_count) : 0,
-        plantCount,
-    };
+    return getSiteStatsCore(getPrisma());
 }
 
 export type CreatePostImageInput = {

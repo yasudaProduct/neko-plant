@@ -1,5 +1,5 @@
 import { PawPrint, Sprout, TriangleAlert } from "lucide-react";
-import { getCoexistenceMessage, getCoexistenceRank } from "@/lib/coexistence";
+import { getCoexistenceMessage, getCoexistenceRank } from "@/core/coexistence/rank";
 import { cn } from "@/lib/utils";
 
 type Props = {

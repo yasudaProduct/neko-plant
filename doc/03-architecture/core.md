@@ -5,7 +5,8 @@
 API のフレームワークを後から選べるように、core は Next.js にも特定のフレームワークにも依存させません。
 
 > **移行中です。** Server Actions の中身を、ドメインごとに core へ移しています（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)）。
-> 今 core にあるのは猫種の一覧だけです。まだ移していない Server Actions は、今までどおり Prisma を直接使っています。
+> 今 core にあるのは、猫種の一覧、投稿の読み取り（一覧・詳細・サイト全体の集計）、共存実績の集計です。
+> まだ移していない Server Actions は、今までどおり Prisma を直接使っています。
 
 ## 全体の形
 
@@ -42,6 +43,9 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 - **外部サービスを呼ばない。** Storage の削除、AI 判定の API、Notion、Webhook は呼び出し側で行う。core は「消すべき画像のパス」などを戻り値で返す
 - **`revalidatePath` とエラーの通知（`reportError`）は呼び出し側で行う。** どちらも Next.js（`after()`）や Workers（`waitUntil`）に依存するため
 - **ロールは JWT のクレームではなく DB（`public.users.role`）から読む。** 今の `getUserData()` と同じ。ロールの変更をすぐに効かせるため
+- **画像は Storage の中のパスで返す。** 公開 URL にするのは呼び出し側。公開 URL の元になる Supabase の URL は環境変数にあり、
+  アプリ向けの縮小画像の URL の形も API v1 で決めるため（[api-plan.md §4](../05-backlog/api-plan.md#4-画像)）。
+  web は Server Action で公開 URL にする（例: `post-action.ts` の `toPost()`）
 
 ### core に置くもの・置かないもの
 
@@ -49,7 +53,7 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 | --- | --- |
 | DB の読み書き、認可、集計（共存実績など） | UI、`revalidatePath`、Cookie・セッションの扱い |
 | 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
-| 純粋な関数: 共存実績のランクと文言（`coexistence.ts`）、画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant-name.ts`） | 環境変数の読み取り |
+| 純粋な関数: 共存実績のランクと文言（`coexistence/rank.ts`）、ページングと検索語の丸め（`pagination.ts`）、ID の検証（`id.ts`）。あとで移すもの: 画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant-name.ts`） | 環境変数の読み取り、画像の公開 URL の組み立て |
 
 共存実績の文言を core に置くのは、**「危険と断定しない」表現を web とアプリで同じにする**ためです
 （[service-description.md](../01-product/service-description.md) §5）。
@@ -72,14 +76,16 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 `Actor` は `{ authId: string }` です。`authId` は Supabase Auth のユーザー ID（JWT の `sub`）で、`public.users.auth_id` と同じ値です。
 
 - 呼び出し側が署名を検証してから作る。web では `getActor()` が `supabase.auth.getUser()` から作る（`getSession()` は署名を検証しないので使わない）
-- ロールは `Actor` に入れない。core が DB から読む
+- ロールは `Actor` に入れない。core が DB から読む。ログインしたユーザーの `public.users` の行（ID・`alias_id`・管理者か）は、
+  `findMe()`（`src/core/user/find-me.ts`）で引く
+- ログインが要らない読み取り（投稿の一覧など）は `Actor | null` を受け取る。ログインしていれば、いいね済みか・自分の投稿かの判定に使う
 
 ### 戻り値（`src/core/result.ts`）
 
 | 操作 | 返すもの |
 | --- | --- |
 | 業務上の失敗がありうる操作（書き込みなど） | `CoreResult<T>`。成功は `ok(value)`、失敗は `fail(code, message, data?)` |
-| 読み取り | 値をそのまま返す。対象が無ければ `null`（API は 404 にする） |
+| 読み取り | 値をそのまま返す。対象が無ければ `null`（API は 404 にする）。ID として正しくない値（小数など）も、DB に問い合わせずに `null`（一覧なら空）にする |
 | 想定外の失敗（DB の障害など） | **throw する。** 通知とユーザー向けのエラーへの変換は呼び出し側で行う |
 
 - `fail()` の `message` は、ユーザーに見せる日本語のメッセージ。web とアプリで同じ文言を出す
@@ -103,6 +109,8 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 
 - **操作を1つずつファイルに置く**: `src/core/<ドメイン>/<動詞>-<名詞>.ts`（例: `neko/list-neko-species.ts`）。
   入力の zod スキーマ、入力と戻り値の型も同じファイルに置く。複数の操作で使う型は `src/core/<ドメイン>/types.ts` に置く
+- 同じドメインの複数の操作で使う処理は、そのドメインのファイルに置く（例: 投稿の読み方と変換は `post/post-data.ts`）。
+  ドメインをまたぐもの（ID の検証、ページング）は `src/core/` の直下に置く
 - **まとめ用の `index.ts`（バレル）は作らない。** 使う側はファイルを直接 import する。
   ブラウザ向けのコンポーネントが core の型や定数を読んだときに、Prisma を使うコードまで一緒に送られないようにするため
 - **core が返す型は core に置き、`src/types/*` から再 export する。** モノレポにしたあと、core は web の型を読めなくなるため。
@@ -133,12 +141,14 @@ Server Actions は「ログインの確認 → core の呼び出し → `revalid
 | `getActor()` | `src/lib/core-adapter.ts` | `supabase.auth.getUser()` でログインを確かめ、`Actor` を返す。未ログインなら `null` |
 | `toActionResult(error)` | `src/lib/core-adapter.ts` | core のエラーを `ActionResult` の失敗に変える。コードとメッセージはそのまま使う |
 
+core の関数と Server Action の名前が同じになるときは、core の方を `〜Core` の別名で import します（例: `import { getPost as getPostCore } from "@/core/post/get-post"`）。
+
 `src/lib/core-adapter.ts` には `"use server"` を付けません。付けると、ここの関数がクライアントから直接呼べるエンドポイントになるためです
 （[coding-guidelines.md](../02-development/coding-guidelines.md#use-server-に置いてよいものの判断)）。
 
 ### 関数の形
 
-ログインが要る書き込みの例です（投稿の作成。移すのは 1-2b）。
+ログインが要る書き込みの例です（投稿の作成。移すのは 1-2b の2つ目の PR）。
 
 ```ts
 // src/core/post/create-post.ts（core）
@@ -180,7 +190,7 @@ export async function createPost(input: CreatePostInput): Promise<ActionResult<{
         const actor = await getActor();
         if (!actor) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, message: "ログインが必要です。" };
 
-        const result = await core.createPost(getPrisma(), actor, input);
+        const result = await createPostCore(getPrisma(), actor, input);
         if (!result.ok) return toActionResult(result.error);
 
         revalidatePath("/");
@@ -193,12 +203,24 @@ export async function createPost(input: CreatePostInput): Promise<ActionResult<{
 }
 ```
 
-ログインの要らない読み取りは、db を渡して値を返すだけです（今の `getNekoSpecies` の形）。
+ログインの要らない読み取りは、db を渡して値を返すだけです（`getNekoSpecies` の形）。
 
 ```ts
 // src/actions/neko-action.ts
 export async function getNekoSpecies(): Promise<NekoSpecies[]> {
     return listNekoSpecies(getPrisma());
+}
+```
+
+ログインしていれば使う読み取りは、`getActor()` の結果（未ログインなら `null`）をそのまま渡します。画像のパスは、ここで公開 URL にします。
+
+```ts
+// src/actions/post-action.ts
+export async function getPost(postId: number): Promise<Post | undefined> {
+    const actor = await getActor();
+    const post = await getPostCore(getPrisma(), actor, { postId });
+
+    return post ? toPost(post) : undefined; // toPost(): 画像のパスを公開 URL にする
 }
 ```
 
@@ -209,6 +231,7 @@ export async function getNekoSpecies(): Promise<NekoSpecies[]> {
   （例: `src/__test__/core/neko/list-neko-species.test.ts`）
 - 認可は core の中で行うので、core のテストで確かめる（他人のものを操作したら `NOT_FOUND`、など）
 - Server Actions のテストは「ログインの確認と、core の結果の変換」だけにする（例: `src/__test__/actions/neko-action.test.ts`）
+- 同じドメインのテストで使う DB の行やモックの db は、`src/__test__/core/<ドメイン>/` のファイルにまとめてよい（例: `post/post-fixtures.ts`）
 - Workers のランタイムでのテスト（`@cloudflare/vitest-pool-workers` など）は、API を作るときに検討する
 
 ## 関連ドキュメント

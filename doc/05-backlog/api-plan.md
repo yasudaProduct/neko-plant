@@ -168,7 +168,7 @@ Sign in with Apple は web とアプリの両方に追加します（[mobile-app
 | `POST /v1/posts` | `createPost` | 必須 |
 | `DELETE /v1/posts/{id}` | `deletePost` | 必須（本人） |
 | `PUT` / `DELETE /v1/posts/{id}/like` | `togglePostLike`（再送しても結果が変わらない形に分ける案） | 必須 |
-| `GET /v1/plants`、`GET /v1/plants/{id}`、`GET /v1/plants/{id}/posts` | `searchPlants`、`getPlant`、`getPlantCoexistence`、`getPostsByPlant` | 任意 |
+| `GET /v1/plants`、`GET /v1/plants/{id}`、`GET /v1/plants/{id}/posts` | `searchPlants`、`getPlant`（共存実績を含む）、`getPostsByPlant` | 任意 |
 | `POST /v1/plants` | `addPlant` | 必須 |
 | `POST /v1/plant-identifications` | `identifyPlantFromImage` | 必須 |
 | `GET /v1/users/{aliasId}`（投稿・猫・植物コレクション・集計を含む） | `getUserProfile`、`getPostsByUser`、`getPublicUserPets`、`getUserPlantCollection`、`getUserStats` | 任意 |

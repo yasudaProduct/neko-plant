@@ -69,6 +69,9 @@ if (!user) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, ... };
 `revalidatePath` と `ActionResult` への変換」だけにします。想定外の例外は `try/catch` で受けて `reportError` で通知します。
 core のルール（Next.js を import しない、環境変数を読まない、など）と書き方の例は [core.md](../03-architecture/core.md) にあります。
 
+- core は画像を Storage の中のパスで返します。公開 URL にするのは Server Action です（例: `post-action.ts` の `toPost()`）
+- core の関数と Server Action の名前が同じになるときは、core の方を `〜Core` の別名で import します（例: `getPost as getPostCore`）
+
 ## 定数
 
 マジックナンバーは `src/lib/const.ts` に定義します（枚数上限、文字数上限、画像サイズ、レート制限など）。
@@ -105,7 +108,7 @@ core のルール（Next.js を import しない、環境変数を読まない�
 
 **植物の安全性について「危険」と断定しません。** 投稿がない植物は「情報がない」と表現します。
 
-文言の生成は `src/lib/coexistence.ts` に集約されています。
+文言の生成は `src/core/coexistence/rank.ts` に集約されています（web とアプリで同じ文言にするため core に置いています）。
 背景は [../01-product/service-description.md](../01-product/service-description.md) §5 を参照してください。
 
 ## データベース

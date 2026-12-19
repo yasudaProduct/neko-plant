@@ -122,12 +122,13 @@ GROUP BY ppl.plant_id
 **投稿数ではなくユニーク猫数を使う理由**は、同一ユーザーが同じ猫で何度も投稿しても
 実績が水増しされないようにするためです（[../01-product/service-description.md](../01-product/service-description.md) §5.2）。
 
-実装は `src/actions/plant-action.ts` の `fetchCoexistenceMap()`。
+植物ごとにまとめて数える処理は `src/core/coexistence/count-coexistence.ts` の `countCoexistence()` で、投稿の一覧と詳細の共存バッジが使います。
+植物の一覧と詳細は、まだ `src/actions/plant-action.ts` の `fetchCoexistenceMap()`（同じ SQL）を使っています（移行計画の 1-2c で `countCoexistence()` に切り替えます）。
 共存実績での絞り込み・並び替えが必要なため、**ID の選択は Raw SQL、詳細の取得は Prisma** という2段構えになっています。
 
 ### 表示ランク
 
-`src/lib/coexistence.ts` が閾値とメッセージを持ちます。
+`src/core/coexistence/rank.ts` が閾値とメッセージを持ちます。
 
 | ユニーク猫数 | ランク | 表示 |
 | --- | --- | --- |

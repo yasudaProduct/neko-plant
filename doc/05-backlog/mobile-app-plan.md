@@ -66,7 +66,7 @@ Google Play の要件（UGC ポリシー、アカウント削除）は未確認�
   投稿の非表示とユーザーの利用停止は、`posts` と `users` に列を足す
 - **マイグレーションの規則に従う**: 同じマイグレーションで RLS を有効にし、`supabase/tests/01_rls_structure.sql` のテーブル一覧・ポリシー・
   一意インデックス（第7節）・`plan()` を更新する（[database.md](../04-operations/database.md)、[security.md](../03-architecture/security.md)）
-- 非表示にした投稿は一覧・検索・詳細に出さず、**共存実績の集計からも外す**（`getPlantCoexistence` などの生 SQL の集計も含む）
+- 非表示にした投稿は一覧・検索・詳細に出さず、**共存実績の集計からも外す**（`countCoexistence()`・`getSiteStats()`・植物の一覧の並び替えなど、生 SQL の集計も含む）
 - ブロックは見る人ごとの絞り込みで、共存実績の集計には影響させない
 - 利用停止は DB の列で判定し、core が書き込みのたびに確かめる（JWT は失効まで有効なため。[api-plan.md §5](./api-plan.md#5-認証)）。
   Supabase Auth 側でもログインを止めるかは実装時に決める
@@ -118,7 +118,7 @@ Google Play の要件（UGC ポリシー、アカウント削除）は未確認�
 ### 守ること
 
 - **安全性の表現は web と同じにする。** 「危険」と断定せず、投稿がない植物は「情報がない」と表現する。
-  文言は core に移す共存実績のロジック（今の `src/lib/coexistence.ts`）を使う（[service-description.md](../01-product/service-description.md) §5）
+  文言は core にある共存実績のロジック（`src/core/coexistence/rank.ts`）を使う（[service-description.md](../01-product/service-description.md) §5）
 - 画像は Storage へ直接アップロードし、API にはパスだけを送る（[api-plan.md §4](./api-plan.md#4-画像)）
 - アプリには anon key だけを埋め込む。anon key は公開される前提の鍵で、守りは RLS とストレージポリシーが担う（[security.md](../03-architecture/security.md)）。
   **service role key はアプリに入れない**

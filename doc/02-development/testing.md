@@ -26,7 +26,8 @@ npm run test:ui       # Vitest UI
 
 ```
 src/__test__/actions/  neko / plant / plant-identification / post / user の各 Server Action
-src/__test__/core/     result（成功・失敗の形）/ neko（猫種の一覧）
+src/__test__/core/     result（成功・失敗の形）/ id / pagination / neko（猫種の一覧）
+                       post（投稿の一覧・詳細・サイト全体の集計）/ coexistence（共存実績の集計・ランクと文言）/ user（ログインしたユーザー）
 src/__test__/lib/      client-image / core-adapter / notion / pet / pg-pool-options / plant-name / report-error
 ```
 

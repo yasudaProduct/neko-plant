@@ -22,6 +22,7 @@ alwaysApply: true
 - ページ固有のコンポーネントはそのページのディレクトリに配置する
 - 共通コンポーネントは `@/components` に配置する（最初はページ配下、2箇所目で使うときに上げる）
 - データフェッチング・データ変更は `@/actions`（Server Actions）
+- 業務ロジック（DB の読み書き・認可）は `src/core/` に移していく。core では `next/*`・`@supabase/*`・`@/`（相対パスで書く）・`process.env` を使わない（ESLint で禁止）→ [doc/03-architecture/core.md](../../doc/03-architecture/core.md)
 - ユーティリティ・定数は `@/lib`（マジックナンバーは `@/lib/const.ts` に定義する）
 
 ## 認証・認可

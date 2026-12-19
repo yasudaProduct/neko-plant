@@ -74,7 +74,7 @@ Cloudflare の制限値と料金は、2026-12-12 に公式ドキュメントで�
 | 項目 | 値 | 確認方法 |
 | --- | --- | --- |
 | Next.js の版 | `latest` は **16.5.1**（2026-12-07 公開）、`backport` は 15.5.29、`canary` は 16.6.0-canary.17 | npm dist-tags |
-| セキュリティリリース | 2026-11 の分は 16.4.5（Active LTS）と 15.5.29（Maintenance LTS）に出た。**2026-12-15 に high 8 件のリリースが予告されていて、16.5 系に出る**。15.5 系に出るかは書かれていない | Next.js のブログ |
+| セキュリティリリース | 2026-11 の分は 16.4.5（Active LTS）と 15.5.29（Maintenance LTS）に出た。**2026-12-15 に high 8 件のリリースが予告されていて、16.5 系に出る**。15.5 系に出るかは書かれていない（実際には 2026-12-15 に high 5 件・medium 3 件の修正として 16.5.2 と 15.5.31 が出た。1-5 は 16.5.2 にした） | Next.js のブログ |
 | Next.js 16 と Workers 用の Prisma の生成物 | **Turbopack の不具合で、デプロイ用のファイルに node_modules 全体が入る**。Vercel にはデプロイできなくなる見込み（[P9](#prisma-の生成物について2026-12-11-に確認)） | PoC |
 | Next.js 16 と今の Node.js 用の生成物 | 問題なし。ビルド・型チェック・Vitest・主要ページ・Server Action が動いた | 検証用のブランチ |
 
@@ -344,6 +344,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 
 > **進み具合**: 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
 > Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージし、[#139](https://github.com/yasudaProduct/neko-plant/pull/139) で本番に出しました（2026-12-14）。
+> 1-5（Next.js 16.5.2 への更新）は [#140](https://github.com/yasudaProduct/neko-plant/pull/140) で develop にマージし、[#141](https://github.com/yasudaProduct/neko-plant/pull/141) で本番に出しました（2026-12-18）。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -385,7 +386,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 「ログインユーザーの取得 → core の呼び出し → `revalidatePath` と `ActionResult` への変換」だけの薄い層にします。
 core はモノレポ化のときに `packages/core` へ移し、API の Worker からも使います。
 **core の設計ルール（`next/*` を import しない、受け取るのは db・認証済みユーザー・入力値だけ、など）は
-[api-plan.md の §2](./api-plan.md#2-core-の設計ルール) が正**です。ここには書き写しません。
+[03-architecture/core.md](../03-architecture/core.md) が正**です（1-2a で api-plan.md から移しました）。ここには書き写しません。
 
 **D1 との関係**: core は db を引数で受け取るので、「リクエストごとにクライアントを作る」かどうかは呼び出し側だけの問題になります。
 呼び出し側は `getPrisma()`（`src/lib/prisma.ts`）で db を取得して core に渡します。この段階の `getPrisma()` は今のシングルトンを返すだけで、
@@ -443,6 +444,11 @@ Vercel でも、レスポンスを返した後の処理は保証されていな�
 - `node-fetch` を読み込んでも Workers で問題ないことは、Phase 0 の PoC で確かめました（D6）
 
 #### 1-5. Next.js 16 に上げる（D9）
+
+> **結果: [#140](https://github.com/yasudaProduct/neko-plant/pull/140) で develop にマージし、[#141](https://github.com/yasudaProduct/neko-plant/pull/141) で本番に出しました（2026-12-18）。**
+> 本番では、配信している JS が 16.5.2 になったこと、主要ページと `/api/health` が 200 を返すこと、sitemap の件数（34 件）が出す前と同じこと、
+> 画像の画質の制限（75 と 90 は表示し、許可していない 80 は 400）が Vercel の画像の最適化でも効くこと、アプリのスクリプトすべてに CSP の nonce が付くことを確かめました。
+> 本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。下は PR の前にまとめた計画と、検証の記録です。
 
 Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）に上げます。16 では Turbopack が既定のビルドになるので、
 当初の「ビルドを Turbopack に切り替える」はこの項目に含めます。Vercel 向けのビルドは今の Node.js 用の生成物のままなので、
@@ -763,7 +769,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある） |
 | Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Workers 用のビルドのときだけ Workers 用の生成物に差し替える（P9。2-3）。PoC の `preview` で主要ページと Server Action が動くことを確かめた。CI で OpenNext のビルドを workerd の上で動かして、毎回確かめる（Phase 3 の「CI への追加」） |
 | Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる。Next.js に報告し、直ったら除外を外す |
-| Next.js 16 で Turbopack が既定のビルドになる | 本番の表示や動作が webpack のときと変わる | 1-5 を単独の PR にし、CI と Vercel のプレビュー・本番で確かめる |
+| Next.js 16 で Turbopack が既定のビルドになる | 本番の表示や動作が webpack のときと変わる | 1-5 を単独の PR にし、CI と Vercel のプレビュー・本番で確かめる（2026-12-18 に本番に出し、確かめた） |
 | Prisma のクライアントをリクエスト間で共有してしまう | 本番で断続的にクエリが失敗する | Phase 1-2 で呼び出しを `getPrisma()` に一本化し、Phase 2-3 で Workers 用の経路を足す。Workers で context が取れないときはエラーにする |
 | core の切り出し（Phase 1-2）で動作が変わる | 認可の漏れ、表示の崩れ | ドメインごとに PR を分け、既存のユニットテストと E2E を通す。認可は core の中で行い、core のテストで確かめる |
 | Prisma 8 の正式版が出て、7 系の保守が終わる | 依存の脆弱性に対応できなくなる | 8 は ORM の操作方法から変わるので、正式版が出たら 7 系の保守期間と移行手順を確認して別に計画する（P7） |
@@ -774,7 +780,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
 | 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ、検証用アカウントだけで操作して後で消す |
 | デプロイ直後に古いタブの Server Action が失敗する | 投稿などが1回失敗する | Vercel でも Skew Protection を使っていなければ今と同じ。OpenNext の `skewProtection` は実験扱いなので、今回は入れない |
-| Next.js 15 のセキュリティ修正が終わる（2027-01-31）、OpenNext が 15.5 系のサポートを外す | 脆弱性に対応できなくなる。Next.js の更新が先に必要になる | 移行の前に Vercel のまま Next.js 16 に上げる（1-5。2026-12-13 に決定。OpenNext の対象は 16.4.5 以上）。それまでは 15.5 系の最新に追従する（OpenNext 1.21.0 は 15.5.29 以上が必要） |
+| Next.js 15 のセキュリティ修正が終わる（2027-01-31）、OpenNext が 15.5 系のサポートを外す | 脆弱性に対応できなくなる。Next.js の更新が先に必要になる | 移行の前に Vercel のまま Next.js 16 に上げる（1-5。2026-12-13 に決定。OpenNext の対象は 16.4.5 以上）。2026-12-18 に 16.5.2 を本番に出した |
 | Cloudflare が Next.js の実行方式の軸足を vinext に移す | OpenNext の更新や、新しい Next.js への対応が遅れる | 新しいアプリには vinext が勧められている（2026-12 時点）。移行は PoC で動いた OpenNext で進め、vinext は移行が終わってから評価する |
 | ログの保持期間が Vercel と違う | 障害の調査期間が変わる | Workers Logs の保持期間は7日（Phase 0 で確認）。切替のときに [monitoring.md](../04-operations/monitoring.md) に書く |
 

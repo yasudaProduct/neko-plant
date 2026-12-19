@@ -8,7 +8,8 @@
 | --- | --- |
 | `src/app/<route>/` | そのページでしか使わないコンポーネント |
 | `src/components/` | 複数ページで使う共通コンポーネント（shadcn/ui ベース） |
-| `src/actions/` | Server Actions（データ取得・変更） |
+| `src/actions/` | Server Actions（データ取得・変更）。ログインの確認と core の呼び出しだけの薄い層にしていく |
+| `src/core/` | 業務ロジック（DB の読み書き・認可・入力の検証）。Next.js に依存させない（[core.md](../03-architecture/core.md)） |
 | `src/lib/` | ユーティリティ、外部サービス連携、定数 |
 | `src/hooks/` | カスタムフック |
 | `src/contexts/` | React Context |
@@ -22,6 +23,7 @@
 | --- | --- | --- |
 | コンポーネントファイル | PascalCase | `UserManagement.tsx` |
 | ライブラリ・アクション | kebab-case | `plant-identification-action.ts` |
+| core の操作 | kebab-case の `<動詞>-<名詞>.ts` を、ドメインのフォルダに置く | `core/neko/list-neko-species.ts` |
 | 動的ルート | ブラケット | `[aliasId]`, `[id]` |
 | ルートグループ | 丸括弧 | `(auth-pages)` |
 
@@ -40,6 +42,8 @@ if (!user) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, ... };
 
 - `getSession()` は **JWT 署名を検証しない**ため認可に使わない
 - 他人のリソースを触れないことを、必ず `where` 句か明示的な比較で担保する
+- core に移した処理では、ログインの確認は `getActor()`（`src/lib/core-adapter.ts`。中で `getUser()` を呼ぶ）で行い、
+  所有者とロールの確認は core の中で行う（[core.md](../03-architecture/core.md)）
 
 ### `"use server"` に置いてよいものの判断
 
@@ -57,6 +61,13 @@ if (!user) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, ... };
 
 `ActionResult` / `ActionErrorCode`（`src/types/common.ts`）を使い、
 成功・失敗とエラーコードを構造化して返します。
+`ActionErrorCode` は core のエラーのコード（`ErrorCode`）と同じものです。core が返したエラーは `toActionResult()` で `ActionResult` に変えます。
+
+### core を呼ぶ
+
+業務ロジックは `src/core/` に移していきます。Server Action は「`getActor()` でログインを確かめる → `getPrisma()` の db で core を呼ぶ →
+`revalidatePath` と `ActionResult` への変換」だけにします。想定外の例外は `try/catch` で受けて `reportError` で通知します。
+core のルール（Next.js を import しない、環境変数を読まない、など）と書き方の例は [core.md](../03-architecture/core.md) にあります。
 
 ## 定数
 
@@ -104,7 +115,8 @@ if (!user) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, ... };
 - `prisma/schema.prisma` は `prisma db pull` で生成される成果物。**手で編集しない**
   （例外は先頭の `generator` / `datasource` ブロックだけ）
 - `prisma db push` / `prisma migrate` は**使わない**
-- Prisma の型と `Prisma` 名前空間は `@/generated/prisma/client` から import する（`@prisma/client` からではない）
+- Prisma の型と `Prisma` 名前空間は `@/generated/prisma/client` から import する（`@prisma/client` からではない）。
+  `src/core/` の中だけは、`../generated/prisma/client` のように相対パスで import する（[core.md](../03-architecture/core.md#ファイルの置き方)）
 - Prisma の3パッケージ（`prisma` / `@prisma/client` / `@prisma/adapter-pg`）は `^` を付けずに同じ版に固定する
 - 新規テーブルには原則 RLS を設定し、`supabase/tests/01_rls_structure.sql` も更新する
 

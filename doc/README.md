@@ -44,6 +44,7 @@
 | ファイル | 内容 |
 | --- | --- |
 | [overview.md](./03-architecture/overview.md) | 全体構成、DBへの2つの経路、リクエストの流れ |
+| [core.md](./03-architecture/core.md) | 業務ロジック（`src/core/`）の設計ルール。web と API で共有し、Next.js に依存させない |
 | [data-model.md](./03-architecture/data-model.md) | ER図、テーブル一覧、共存実績の集計 |
 | [auth.md](./03-architecture/auth.md) | Supabase Auth、同期トリガー、alias_id の設計 |
 | [storage.md](./03-architecture/storage.md) | バケット構成、直接アップロードのフロー |
@@ -67,7 +68,7 @@
 | [ui-improvement-backlog.md](./05-backlog/ui-improvement-backlog.md) | UIレビューで洗い出した、未対応の改善候補 |
 | [growth-backlog.md](./05-backlog/growth-backlog.md) | 本番運用とユーザー獲得の作業リスト（優先順つき） |
 | [mobile-app-plan.md](./05-backlog/mobile-app-plan.md) | アプリ版（Expo）の計画。**全体の作業の順番**、ストア審査に必要な機能、アプリ MVP、リリース |
-| [api-plan.md](./05-backlog/api-plan.md) | アプリ用 API（別の Worker）と `packages/core` の計画。core の設計ルール、モノレポ化、JWT の検証 |
+| [api-plan.md](./05-backlog/api-plan.md) | アプリ用 API（別の Worker）と `packages/core` の計画。モノレポ化、JWT の検証 |
 | [cloudflare-migration-plan.md](./05-backlog/cloudflare-migration-plan.md) | web のホスティングを Vercel から Cloudflare Workers へ移す計画（進行中。アプリ版と API のために再開） |
 
 ### 99-archive — 過去の記録
@@ -95,6 +96,7 @@
 | npm script の追加 | [commands.md](./02-development/commands.md) |
 | CI ワークフローの変更 | [deployment.md](./04-operations/deployment.md) |
 | 認証・権限まわりの変更 | [auth.md](./03-architecture/auth.md), [admin.md](./04-operations/admin.md) |
+| `src/core/` の決まり（import の境界・戻り値・エラーのコード）や、web との橋渡し（`core-adapter.ts`・`getPrisma()`）の変更、Server Actions の中身を core へ移す | [core.md](./03-architecture/core.md) + `eslint.config.mjs` の core のルール |
 | 計測イベント・指標の追加/変更 | [analytics.md](./04-operations/analytics.md) |
 | 監視・バックアップ・外部通知の変更 | [monitoring.md](./04-operations/monitoring.md) + [setup.md](./02-development/setup.md) |
 | CSP・外部スクリプトの追加 | [security.md](./03-architecture/security.md), [analytics.md](./04-operations/analytics.md) + `src/app/privacy/page.tsx` |

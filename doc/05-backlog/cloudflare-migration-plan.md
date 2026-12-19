@@ -347,6 +347,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > 1-5（Next.js 16.5.2 への更新）は [#140](https://github.com/yasudaProduct/neko-plant/pull/140) で develop にマージし、[#141](https://github.com/yasudaProduct/neko-plant/pull/141) で本番に出しました（2026-12-18）。
 > 1-2 は、1-2a（`src/core/` の土台と猫種の一覧）を [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取りと共存実績の集計）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
+> 1-2b の2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージしました（2026-12-19）。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -391,7 +392,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > ID として正しくない値は、`/posts/15.5` と `/posts/2147483648` が 404 に、猫種 `1.5` の投稿の検索が 0 件になりました（前は、小数は切り捨てた ID の投稿を出し、範囲外の値は DB の例外になっていました）。
 > 写真そのものは、確かめた環境から Storage に接続できなかったので開いていません。ログインが要る画面も確かめていません。
 > どちらも本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。
-> 決まりと今の形は [core.md](../03-architecture/core.md) が正です。
+> 1-2b の2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージしました（2026-12-19）。決まりと今の形は [core.md](../03-architecture/core.md) が正です。
 
 業務ロジックを `src/core/` に切り出し、Server Actions（`src/actions/*.ts`、`src/app/**/actions.ts`）を
 「ログインユーザーの取得 → core の呼び出し → `revalidatePath` と `ActionResult` への変換」だけの薄い層にします。

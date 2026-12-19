@@ -53,8 +53,8 @@ erDiagram
 `post_plants`（投稿単位）と `post_image_plants`（写真単位）が併存します。
 共存実績の集計は **`post_plants` を使います**（後述）。
 
-上限値は `src/lib/const.ts` に定義されています（`MAX_POST_IMAGES` = 3、`MAX_POST_PLANTS` = 5、
-`MAX_POST_PETS` = 10、`MAX_POST_COMMENT_LENGTH` = 500）。
+上限値は `src/core/post/limits.ts` に定義されています（`MAX_POST_IMAGES` = 3、`MAX_POST_PLANTS` = 5、
+`MAX_POST_PETS` = 10、`MAX_POST_COMMENT_LENGTH` = 500）。core の入力の検証と、投稿画面が同じ値を使います。
 
 ### 植物とAI
 

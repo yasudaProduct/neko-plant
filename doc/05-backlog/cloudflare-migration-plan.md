@@ -345,6 +345,8 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > **進み具合**: 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
 > Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージし、[#139](https://github.com/yasudaProduct/neko-plant/pull/139) で本番に出しました（2026-12-14）。
 > 1-5（Next.js 16.5.2 への更新）は [#140](https://github.com/yasudaProduct/neko-plant/pull/140) で develop にマージし、[#141](https://github.com/yasudaProduct/neko-plant/pull/141) で本番に出しました（2026-12-18）。
+> 1-2 は、1-2a（`src/core/` の土台と猫種の一覧）を [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
+> 1-2b の1つ目（投稿の読み取りと共存実績の集計）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージしました（2026-12-19）。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -381,6 +383,12 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 本番に出したら、`/api/health` が 200 を返すこと、ログイン・投稿・いいね・削除、既存と同じ名前の植物の追加（一意制約のエラーの扱い）を確かめる。
 
 #### 1-2. `src/core/` を作り、Server Actions の中身を移す（D1）
+
+> **進み具合: 1-2a は [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。**
+> 本番では、`/api/health` が 200 を返すこと、投稿の検索（`/plants?tab=posts`）の猫種の選択肢が 49 件すべて名前の順に出て、
+> ID と名前だけを含むことを確かめました。ログインが要る猫の登録（`/settings/cats`）と投稿（`/posts/new`）の選択肢は、未ログインでは開けないので確かめていません。
+> 本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。
+> 1-2b の1つ目（投稿の読み取りと共存実績の集計）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージしました（2026-12-19）。決まりと今の形は [core.md](../03-architecture/core.md) が正です。
 
 業務ロジックを `src/core/` に切り出し、Server Actions（`src/actions/*.ts`、`src/app/**/actions.ts`）を
 「ログインユーザーの取得 → core の呼び出し → `revalidatePath` と `ActionResult` への変換」だけの薄い層にします。

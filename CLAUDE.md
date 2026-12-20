@@ -104,7 +104,7 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 
 **マスタデータは性質で置き場を分ける。** `pets.neko_id` のように参照整合が必要な運用マスタ（`neko`）は**マイグレーション**に置く（`seeds/*.sql` は `supabase db push` でリモートに届かないため本番に入らない）。ユーザーが増やすUGCマスタ（`plants`）は**マイグレーションに入れない**（本番とdevでIDがずれる）。
 
-**式インデックスは `schema.prisma` に現れない**（doc コメントのみ）。`prisma migrate` を使うと黙って DROP されるので、禁止事項を特に厳守する。正規化を伴う一意制約はアプリ側の実装（`src/lib/plant-name.ts` / `plant-name-query.ts`）と式を1:1で対応させ、必ず同時に変更する。
+**式インデックスは `schema.prisma` に現れない**（doc コメントのみ）。`prisma migrate` を使うと黙って DROP されるので、禁止事項を特に厳守する。正規化を伴う一意制約はアプリ側の実装（`src/core/plant/plant-name.ts` / `plant-name-query.ts`）と式を1:1で対応させ、必ず同時に変更する。
 
 → [doc/04-operations/database.md](./doc/04-operations/database.md)
 

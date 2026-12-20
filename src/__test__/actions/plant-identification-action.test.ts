@@ -23,7 +23,8 @@ vi.mock("@/lib/prisma", () => {
     // 既存植物との照合は正規化キー (式インデックス) で引くため Raw SQL
     $queryRaw: vi.fn(),
   };
-  return { default: prisma };
+  // 既存植物との照合 (core の findPlantsByNameKeys) には getPrisma() の db が渡る
+  return { default: prisma, getPrisma: () => prisma };
 });
 
 vi.mock("@/lib/supabase/server", () => ({

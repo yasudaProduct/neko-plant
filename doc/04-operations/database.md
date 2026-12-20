@@ -78,7 +78,8 @@ npm run db:pull      # prisma db pull + prisma generate
 2. `supabase/tests/01_rls_structure.sql` の第7節に `has_index` / `index_is_unique` を追加し、
    `plan()` 件数を更新する（式インデックスは `col_is_unique` では検証できない）
 3. 正規化を伴う場合は、**アプリ側の実装と式を1:1で対応**させる
-   （`src/lib/plant-name.ts` / `src/lib/plant-name-query.ts` が実例）。
+   （`src/core/plant/plant-name.ts` / `src/core/plant/plant-name-query.ts` が実例。
+   以前は `src/lib/` にあり、適用済みのマイグレーションのコメントには古い場所が残っている）。
    片方だけ変えると「アプリは重複と判定しないのに DB が一意違反を返す」状態になる
 4. `npm run db:pull` しても**式インデックスは `schema.prisma` に現れない**（doc コメントのみ）。
    Prisma Client は制約を知らないので `upsert` / `connectOrCreate` は使えず、

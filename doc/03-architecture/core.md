@@ -5,7 +5,8 @@
 API のフレームワークを後から選べるように、core は Next.js にも特定のフレームワークにも依存させません。
 
 > **移行中です。** Server Actions の中身を、ドメインごとに core へ移しています（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)）。
-> 今 core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計です。
+> 今 core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計、
+> 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）です。
 > まだ移していない Server Actions は、今までどおり Prisma を直接使っています。
 
 ## 全体の形
@@ -54,8 +55,8 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 | 置くもの | 置かないもの |
 | --- | --- |
 | DB の読み書き、認可、集計（共存実績など） | UI、`revalidatePath`、Cookie・セッションの扱い |
-| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
-| 純粋な関数: 共存実績のランクと文言（`coexistence/rank.ts`）、ページングと検索語の丸め（`pagination.ts`）、ID の検証（`id.ts`）、画像パスの検証（`storage-path.ts`）。あとで移すもの: 植物名の正規化（`plant-name.ts`） | 環境変数の読み取り、画像の公開 URL の組み立て |
+| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
+| 純粋な関数: 共存実績のランクと文言（`coexistence/rank.ts`）、ページングと検索語の丸め（`pagination.ts`）、ID の検証（`id.ts`）、画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant/plant-name.ts`） | 環境変数の読み取り、画像の公開 URL の組み立て |
 
 共存実績の文言を core に置くのは、**「危険と断定しない」表現を web とアプリで同じにする**ためです
 （[service-description.md](../01-product/service-description.md) §5）。
@@ -105,6 +106,8 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 - スキーマに無いキーは落とす（zod の既定）
 - ログインしたユーザーや DB が要る確認（自分のフォルダの画像か、自分の猫か）は、`parseInput()` のあとに関数の中で行う
 - ID は、スキーマでは数であることだけを確かめる。ID として正しくないか（`isId()`）は関数の中で確かめ、無いものとして扱う
+- 保存する前に正規化する値（植物名など）は、スキーマの中で `.overwrite()` で正規化し、そのあとの検証（空でないか、長さ）は正規化した値に掛ける。
+  関数の中では正規化した値を使う（例: `plant/plant-name-input.ts` の `plantNameInput`。空白だけの名前は正規化で空になり、「必須」のエラーになる）
 
 ### エラーの対応表
 
@@ -130,7 +133,8 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
   web の import は今のままでよい（例: `NekoSpecies` は `@/types/neko`、`ActionErrorCode` は `@/types/common` から読める）
 - **core の中は相対パスで import する。** `@/` は web の別名で、`packages/core` に移したあとは使えないため。
   Prisma の生成物も `../generated/prisma/client` のように相対パスで読む
-- Prisma の生成物からは、型に加えて `Prisma.sql`（生の SQL を組み立てる関数）も使ってよい。植物名の正規化キーと植物の検索が生の SQL を使うため
+- Prisma の生成物からは、型に加えて `Prisma.sql`（生の SQL を組み立てる関数）と、例外のクラス（`Prisma.PrismaClientKnownRequestError`）も使ってよい。
+  植物名の正規化キーと植物の検索が生の SQL を使い、植物の追加と編集が一意インデックスの違反（P2002）を見分けるため
 - `result.ts` は、クライアントのコンポーネントからも読まれる（`ActionErrorCode` として）。DB を使うコードを import しない
 
 ## lint で守らせていること

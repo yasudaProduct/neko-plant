@@ -9,7 +9,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useToast } from "@/hooks/use-toast";
 import { addPlant } from "@/actions/plant-action";
-import { MAX_PLANT_NAME_LENGTH } from "@/lib/const";
+import { MAX_PLANT_NAME_LENGTH } from "@/core/plant/limits";
 import Link from "next/link";
 
 const plantSchema = z.object({

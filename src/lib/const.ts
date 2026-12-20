@@ -31,12 +31,3 @@ export const MAX_PET_NAME_LENGTH = 50;
 
 /** ユーザーの自己紹介の最大文字数 */
 export const MAX_USER_BIO_LENGTH = 300;
-
-/**
- * AI植物判定のレート制限: 1分あたりの上限回数 (バースト抑止)。
- * 写真ごとに判定するため、1投稿で最大 MAX_POST_IMAGES（src/core/post/limits.ts）回消費する。
- */
-export const AI_IDENTIFY_RATE_LIMIT_PER_MINUTE = 10;
-
-/** AI植物判定のレート制限: 24時間あたりの上限回数 (コスト濫用抑止) */
-export const AI_IDENTIFY_RATE_LIMIT_PER_DAY = 50;

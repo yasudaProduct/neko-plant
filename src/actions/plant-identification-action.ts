@@ -1,34 +1,35 @@
 "use server";
 
-import prisma, { getPrisma } from "@/lib/prisma";
-import { createClient } from "@/lib/supabase/server";
+import { getPrisma } from "@/lib/prisma";
+import { getActor, toActionResult } from "@/lib/core-adapter";
 import {
   getAiProviderConfig,
   chatCompletion,
   ChatMessage,
 } from "@/lib/ai-provider";
+import { checkPlantIdentificationLimit } from "@/core/plant-identification/check-plant-identification-limit";
 import {
   AI_IDENTIFY_RATE_LIMIT_PER_DAY,
   AI_IDENTIFY_RATE_LIMIT_PER_MINUTE,
-} from "@/lib/const";
-import { normalizePlantName, plantNameKey } from "@/core/plant/plant-name";
-import { findPlantsByNameKeys } from "@/core/plant/plant-name-query";
+  type PlantIdentificationLimits,
+} from "@/core/plant-identification/limits";
+import {
+  matchIdentifiedPlants,
+  type IdentifiedPlant,
+} from "@/core/plant-identification/match-identified-plants";
+import { recordPlantIdentification } from "@/core/plant-identification/record-plant-identification";
 import { ActionErrorCode, ActionResult } from "@/types/common";
 import { reportError } from "@/lib/report-error";
 
-export type PlantIdentificationCandidate = {
-  name: string;
-  confidence?: number;
-  matchedPlant?: { id: number; name: string };
-};
-
-type IdentifiedPlantEntry = { name: string; confidence?: number };
+/** 画面に渡す候補。中身は core の IdentifiedPlant と同じ */
+export type PlantIdentificationCandidate = IdentifiedPlant;
 
 // 現行形式は {"plants":[...]}。旧形式 {"candidates":[...]} と裸配列にも
-// フォールバックし、モデルが慣れたキー名で返しても救済できるようにする
+// フォールバックし、モデルが慣れたキー名で返しても救済できるようにする。
+// 要素の形は core の matchIdentifiedPlants() が確かめる（形のおかしい候補は捨てる）
 type IdentifyPlantResponse =
-  | { plants?: IdentifiedPlantEntry[]; candidates?: IdentifiedPlantEntry[] }
-  | IdentifiedPlantEntry[];
+  | { plants?: unknown; candidates?: unknown }
+  | unknown[];
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
@@ -40,6 +41,20 @@ const SUPPORTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
 function resolveRateLimit(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+/** core に渡す回数の上限。core は環境変数を読まないので、ここで決める */
+function resolveRateLimits(): PlantIdentificationLimits {
+  return {
+    perMinute: resolveRateLimit(
+      process.env.AI_IDENTIFY_RATE_LIMIT_PER_MINUTE,
+      AI_IDENTIFY_RATE_LIMIT_PER_MINUTE,
+    ),
+    perDay: resolveRateLimit(
+      process.env.AI_IDENTIFY_RATE_LIMIT_PER_DAY,
+      AI_IDENTIFY_RATE_LIMIT_PER_DAY,
+    ),
+  };
 }
 
 function tryParseJson<T>(text: string): T | undefined {
@@ -81,12 +96,8 @@ function tryParseJson<T>(text: string): T | undefined {
 export async function identifyPlantFromImage(
   image: File
 ): Promise<ActionResult<{ candidates: PlantIdentificationCandidate[] }>> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
+  const actor = await getActor();
+  if (!actor) {
     return {
       success: false,
       code: ActionErrorCode.AUTH_REQUIRED,
@@ -94,47 +105,12 @@ export async function identifyPlantFromImage(
     };
   }
 
-  const userData = await prisma.public_users.findUnique({
-    where: { auth_id: user.id },
-    select: { id: true },
-  });
+  const db = getPrisma();
 
-  if (!userData) {
-    return {
-      success: false,
-      code: ActionErrorCode.AUTH_REQUIRED,
-      message: "ユーザーが見つかりません。",
-    };
-  }
-
-  // 有料APIの濫用を防ぐため、ユーザー単位で直近の実行回数を制限する
-  const now = Date.now();
-  const [countLastMinute, countLastDay] = await Promise.all([
-    prisma.plant_identification_logs.count({
-      where: { user_id: userData.id, created_at: { gte: new Date(now - 60 * 1000) } },
-    }),
-    prisma.plant_identification_logs.count({
-      where: { user_id: userData.id, created_at: { gte: new Date(now - 24 * 60 * 60 * 1000) } },
-    }),
-  ]);
-
-  if (
-    countLastMinute >=
-      resolveRateLimit(
-        process.env.AI_IDENTIFY_RATE_LIMIT_PER_MINUTE,
-        AI_IDENTIFY_RATE_LIMIT_PER_MINUTE,
-      ) ||
-    countLastDay >=
-      resolveRateLimit(
-        process.env.AI_IDENTIFY_RATE_LIMIT_PER_DAY,
-        AI_IDENTIFY_RATE_LIMIT_PER_DAY,
-      )
-  ) {
-    return {
-      success: false,
-      code: ActionErrorCode.RATE_LIMITED,
-      message: "AI判定の利用回数が上限に達しました。時間をおいて再度お試しください。",
-    };
+  // 有料APIの濫用を防ぐため、ユーザー単位で直近の実行回数を制限する（数えるのは core）
+  const limit = await checkPlantIdentificationLimit(db, actor, { limits: resolveRateLimits() });
+  if (!limit.ok) {
+    return toActionResult(limit.error);
   }
 
   if (!image) {
@@ -172,9 +148,10 @@ export async function identifyPlantFromImage(
   }
 
   // API消費の直前に実行を記録する。API失敗も1回として数え、エラー時の連打を抑える
-  await prisma.plant_identification_logs.create({
-    data: { user_id: userData.id },
-  });
+  const recorded = await recordPlantIdentification(db, actor);
+  if (!recorded.ok) {
+    return toActionResult(recorded.error);
+  }
 
   try {
     const buffer = Buffer.from(await image.arrayBuffer());
@@ -224,7 +201,7 @@ export async function identifyPlantFromImage(
     }
     const parsed = tryParseJson<IdentifyPlantResponse>(content);
 
-    const rawCandidates: IdentifiedPlantEntry[] = Array.isArray(parsed)
+    const rawCandidates: unknown[] = Array.isArray(parsed)
       ? parsed
       : Array.isArray(parsed?.plants)
         ? parsed.plants
@@ -232,33 +209,10 @@ export async function identifyPlantFromImage(
           ? parsed.candidates
           : [];
 
-    // 同名の植物が複数写っていても、タグとしては1つなので名前で重複排除する (先勝ち)。
-    // DB の一意キーと同じ基準で寄せるため、大文字小文字違いも同一候補として扱う
-    const seenKeys = new Set<string>();
-    const normalizedCandidates = rawCandidates
-      .map((c) => ({
-        name: normalizePlantName(c.name ?? ""),
-        confidence:
-          typeof c.confidence === "number" ? Math.max(0, Math.min(1, c.confidence)) : undefined,
-      }))
-      .filter((c) => {
-        const key = plantNameKey(c.name);
-        if (key.length === 0 || seenKeys.has(key)) return false;
-        seenKeys.add(key);
-        return true;
-      });
-
-    // 既存植物との照合も正規化キーで行う。完全一致だけで引くと AI が 'monstera' と
-    // 返したときに既存の 'Monstera' に当たらず、UIに誤った「新規」バッジが出てしまう
-    const matches = await findPlantsByNameKeys(getPrisma(), normalizedCandidates.map((c) => c.name));
-
-    const candidates: PlantIdentificationCandidate[] = normalizedCandidates
-      .slice(0, 5)
-      .map((c) => ({
-        name: c.name,
-        confidence: c.confidence,
-        matchedPlant: matches.get(plantNameKey(c.name)),
-      }));
+    // 名前の正規化・重複の除去（先勝ち）・件数の上限・既存の植物との照合は core で行う
+    const candidates: PlantIdentificationCandidate[] = await matchIdentifiedPlants(db, {
+      candidates: rawCandidates,
+    });
 
     return {
       success: true,

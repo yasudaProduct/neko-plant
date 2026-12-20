@@ -74,9 +74,10 @@ core のルール（Next.js を import しない、環境変数を読まない�
 
 ## 定数
 
-マジックナンバーは `src/lib/const.ts` に定義します（枚数上限、文字数上限、画像サイズ、レート制限など）。
+マジックナンバーは `src/lib/const.ts` に定義します（枚数上限、文字数上限、画像サイズなど）。
 複数箇所で同じ値を使う場合は必ず定数化してください。
-ただし、core の入力の検証で使う上限は core に置きます（例: 投稿の上限は `src/core/post/limits.ts`。投稿画面も同じ定数を読みます）。
+ただし、core で使う上限は core に置きます（例: 投稿の上限は `src/core/post/limits.ts`。投稿画面も同じ定数を読みます。
+AI 判定の回数の上限の既定値は `src/core/plant-identification/limits.ts`）。
 ドメインを core に移すときに、そのドメインの上限も移します。
 
 ## スタイリング

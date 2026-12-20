@@ -103,7 +103,7 @@ NFKC で畳まれて初めて `\s` で拾えます（順序を逆にすると `�
   ここで `INTERNAL_SERVER_ERROR` を返すと「植物は登録済みなのに投稿できない」失敗になります
 - 投稿画面の植物の検索（core の `searchPlantNames`。Server Action は `searchPlantName`）は `mode: "insensitive"` です。ここが大文字小文字を区別すると、
   ユーザーが `monstera` と入力しても既存の `Monstera` を見つけられず新規登録に進み、一意違反になります
-- AI判定（`plant-identification-action.ts`）の既存植物との照合も正規化キーで行います。
+- AI判定の既存植物との照合（core の `matchIdentifiedPlants`。Server Action は `identifyPlantFromImage`）も正規化キーで行います。
   完全一致だけで引くと、AIが `monstera` と返したときに `Monstera` に当たらず重複登録に進みます
 
 ## 共存実績（Coexistence）の集計

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import { getPrisma } from "@/lib/prisma";
 
 /**
  * 外形監視用のヘルスチェック。
@@ -27,7 +27,8 @@ async function checkDatabase(): Promise<boolean> {
         const timeout = new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error("database check timed out")), DB_CHECK_TIMEOUT_MS);
         });
-        await Promise.race([prisma.$queryRaw`SELECT 1`, timeout]);
+        // 業務ロジックではないので、core を通さずに db を直接使う（doc/03-architecture/core.md）
+        await Promise.race([getPrisma().$queryRaw`SELECT 1`, timeout]);
         return true;
     } catch {
         return false;

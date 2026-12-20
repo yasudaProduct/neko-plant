@@ -1,40 +1,29 @@
-import prisma, { getPrisma } from "@/lib/prisma";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { findMe } from "@/core/user/find-me";
+import { getAdminDashboard } from "@/core/admin/get-admin-dashboard";
 import { getActor } from "@/lib/core-adapter";
+import { getPrisma } from "@/lib/prisma";
 
 export default async function AdminDashboard() {
-  // layout/middleware に加え、データ取得に最も近いここでも認可する (多層防御)
+  // layout/middleware に加え、データ取得に最も近いここでも認可する (多層防御)。
+  // 管理者かどうかは core が確かめ、管理者でなければ読まずにエラーを返す
   const actor = await getActor();
   if (!actor) {
     redirect("/signin");
   }
-  const me = await findMe(getPrisma(), actor);
-  if (!me?.isAdmin) {
+  const result = await getAdminDashboard(getPrisma(), actor);
+  if (!result.ok) {
     redirect("/");
   }
 
-  const [totalUsers, totalPlants, totalPosts, totalLikes] = await Promise.all([
-    prisma.public_users.count(),
-    prisma.plants.count(),
-    prisma.posts.count(),
-    prisma.post_likes.count(),
-  ]);
-
-  const recentPosts = await prisma.posts.findMany({
-    take: 5,
-    orderBy: {
-      created_at: "desc",
-    },
-    include: {
-      post_plants: {
-        include: { plants: true },
-      },
-      users: true,
-    },
-  });
+  const {
+    userCount: totalUsers,
+    plantCount: totalPlants,
+    postCount: totalPosts,
+    likeCount: totalLikes,
+    recentPosts,
+  } = result.value;
 
   return (
     <div>
@@ -91,16 +80,15 @@ export default async function AdminDashboard() {
               >
                 <div className="flex-1">
                   <Link href={`/posts/${post.id}`} className="font-medium hover:underline">
-                    {post.post_plants.map((postPlant) => postPlant.plants.name).join("・") ||
-                      "植物タグなし"}
+                    {post.plantNames.join("・") || "植物タグなし"}
                   </Link>
-                  <p className="text-sm text-gray-500">{post.users?.name || "Unknown User"}</p>
+                  <p className="text-sm text-gray-500">{post.userName || "Unknown User"}</p>
                   {post.comment && (
                     <p className="text-sm text-gray-600 mt-1 line-clamp-2">{post.comment}</p>
                   )}
                 </div>
                 <div className="text-sm text-gray-400">
-                  {new Date(post.created_at).toLocaleDateString("ja-JP")}
+                  {new Date(post.createdAt).toLocaleDateString("ja-JP")}
                 </div>
               </div>
             ))}

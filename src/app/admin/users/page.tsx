@@ -1,35 +1,23 @@
-import prisma, { getPrisma } from "@/lib/prisma";
 import { STORAGE_PATH } from "@/lib/const";
 import UserManagement from "./UserManagement";
 import { redirect } from "next/navigation";
-import { findMe } from "@/core/user/find-me";
+import { listUsers } from "@/core/admin/list-users";
 import { getActor } from "@/lib/core-adapter";
+import { getPrisma } from "@/lib/prisma";
 
 export default async function UsersAdmin() {
-  // layout/middleware に加え、データ取得に最も近いここでも認可する (多層防御)
+  // layout/middleware に加え、データ取得に最も近いここでも認可する (多層防御)。
+  // 管理者かどうかは core が確かめ、管理者でなければ読まずにエラーを返す
   const actor = await getActor();
   if (!actor) {
     redirect("/signin");
   }
-  const me = await findMe(getPrisma(), actor);
-  if (!me?.isAdmin) {
+  const result = await listUsers(getPrisma(), actor);
+  if (!result.ok) {
     redirect("/");
   }
 
-  const users = await prisma.public_users.findMany({
-    orderBy: {
-      created_at: "desc",
-    },
-    include: {
-      _count: {
-        select: {
-          posts: true,
-          post_likes: true,
-          pets: true,
-        },
-      },
-    },
-  });
+  const users = result.value;
 
   return (
     <div>
@@ -49,13 +37,13 @@ export default async function UsersAdmin() {
               user={{
                 id: user.id,
                 name: user.name,
-                aliasId: user.alias_id,
-                image: user.image ? STORAGE_PATH.USER_PROFILE + user.image : null,
-                role: user.role || 'user',
-                createdAt: user.created_at,
-                postCount: user._count.posts,
-                likeCount: user._count.post_likes,
-                petCount: user._count.pets,
+                aliasId: user.aliasId,
+                image: user.imagePath ? STORAGE_PATH.USER_PROFILE + user.imagePath : null,
+                role: user.role,
+                createdAt: user.createdAt,
+                postCount: user.postCount,
+                likeCount: user.likeCount,
+                petCount: user.petCount,
               }}
             />
           ))}

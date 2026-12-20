@@ -4,6 +4,7 @@ import { useState } from "react";
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
 import { updateUserRole } from "../actions";
 
 interface UserManagementProps {
@@ -23,14 +24,24 @@ interface UserManagementProps {
 export default function UserManagement({ user }: UserManagementProps) {
   const [currentRole, setCurrentRole] = useState(user.role);
   const [isLoading, setIsLoading] = useState(false);
+  const { error } = useToast();
 
   const handleRoleChange = async (newRole: string) => {
     setIsLoading(true);
     try {
-      await updateUserRole(user.id, newRole);
+      const result = await updateUserRole(user.id, newRole);
+      if (!result.success) {
+        // 相手のユーザーが消えていたときの「対象のユーザーが見つかりません。」など、理由をそのまま出す。
+        // 選択は変えない（今の権限のまま）
+        error({ title: "権限を変更できませんでした", description: result.message });
+        return;
+      }
       setCurrentRole(newRole);
-    } catch (error) {
-      console.error("Failed to update user role:", error);
+    } catch {
+      error({
+        title: "権限を変更できませんでした",
+        description: "再度試していただくか、サイト管理者にお問い合わせください。",
+      });
     } finally {
       setIsLoading(false);
     }

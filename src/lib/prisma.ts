@@ -40,12 +40,10 @@ const prisma = new PrismaClient({
 // });
 
 /**
- * core に渡す db を返す。今は Node.js のシングルトンを返すだけ。
+ * core に渡す db を返す。DB への接続は、web のどこからでもこれを通す（シングルトンそのものは export しない）。
+ * 今は Node.js のシングルトンを返すだけ。
  * Workers では接続をリクエストをまたいで使えないので、移行計画の 2-3 でリクエストごとのクライアントを返す経路を足す。
  */
 export function getPrisma(): Db {
     return prisma;
 }
-
-// default export は、core への移行が終わる 1-2e で消す。新しいコードは getPrisma() を使う
-export default prisma;

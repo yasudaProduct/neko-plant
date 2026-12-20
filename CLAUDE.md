@@ -73,7 +73,7 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 
 ### ディレクトリ構造
 - `app/` - Next.js App Routerページとレイアウト（ページ固有のコンポーネントもここ）
-- `actions/` - データ変更のためのServer Actions（中身は `core/` に移し、薄い層にしていく）
+- `actions/` - データ変更のためのServer Actions（ログインの確認と `core/` の呼び出しだけの薄い層）
 - `core/` - 業務ロジック（DB の読み書き・認可）。web と API で共有し、Next.js に依存させない → [doc/03-architecture/core.md](./doc/03-architecture/core.md)
 - `components/` - 再利用可能UIコンポーネント（shadcn/ui使用）
 - `lib/supabase/` - Supabaseクライアント設定（client / server / middleware）
@@ -117,7 +117,7 @@ npm run db:pull          # DB → schema.prisma を同期し Prisma Client を�
 - `getSession()` は JWT 署名を検証しないため認可に使わない。**必ず `getUser()`**
 - `role` など権限に関わる情報を返す関数を `"use server"` に置かない（クライアントから直接呼べる無認証エンドポイントになる）
 - クライアント由来の画像パスは `isValidOwnedImagePath()` で再検証する
-- **業務ロジックは `src/core/` に移している途中。** core の関数は `(db, actor, input)` を受け取り、認可も core の中で行う。core では `next/*`・`@supabase/*`・`@/`（相対パスで書く）・`process.env` を使わない（ESLint で禁止）。Server Action は `getActor()` → `getPrisma()` で core を呼ぶ → `toActionResult()` の薄い層にする
+- **業務ロジックは `src/core/` に置く。** core の関数は `(db, actor, input)` を受け取り、認可も core の中で行う。core では `next/*`・`@supabase/*`・`@/`（相対パスで書く）・`process.env` を使わない（ESLint で禁止）。Server Action は `getActor()` → `getPrisma()` で core を呼ぶ → `toActionResult()` の薄い層にする。DB には `getPrisma()` でだけ接続する
 
 → [doc/02-development/coding-guidelines.md](./doc/02-development/coding-guidelines.md) / [doc/03-architecture/core.md](./doc/03-architecture/core.md)
 

@@ -26,10 +26,11 @@ npm run test:ui       # Vitest UI
 
 ```
 src/__test__/actions/  neko / plant / plant-identification / post / user の各 Server Action
-src/__test__/app/      admin（管理画面の権限の変更。管理者かどうかの確かめ方）
+src/__test__/app/      admin（管理画面の権限の変更。管理者かどうかの確かめ方）/ settings/account（退会。Auth のユーザーと Storage の画像を消す順番と、失敗の扱い）
 src/__test__/core/     result（成功・失敗の形）/ id / pagination / validation（入力の検証）/ storage-path（画像パスの検証）/ neko（猫種の一覧）
                        post（投稿の一覧・詳細・サイト全体の集計・作成・削除・いいね）/ coexistence（共存実績の集計・ランクと文言）
-                       user（ログインしたユーザー、プロフィール・プロフィールの集計・植物コレクション）/ pet（公開用と自分用の猫の一覧）
+                       user（ログインしたユーザー、プロフィール・プロフィールの集計・植物コレクション、プロフィールの更新・画像の変更、退会で消す画像の収集）
+                       pet（公開用と自分用の猫の一覧、猫の追加・編集・削除）
                        plant（植物の一覧・検索・詳細・追加・編集・削除、植物名の正規化と正規化キーでの照合）
                        plant-identification（AI 判定の回数の上限・判定の記録・候補の整形と既存の植物との突き合わせ）
 src/__test__/lib/      client-image / core-adapter / notion / pet / pg-pool-options / report-error

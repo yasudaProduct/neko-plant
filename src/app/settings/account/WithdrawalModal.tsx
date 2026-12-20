@@ -23,7 +23,14 @@ export default function WithdrawalModal() {
     setLoading(true);
 
     try {
-      await deleteUser();
+      const result = await deleteUser();
+      if (!result.success) {
+        error({
+          title: "アカウントの削除に失敗しました。",
+          description: result.message,
+        });
+        return;
+      }
       router.push("/");
       success({
         title: "アカウントの削除に成功しました。",

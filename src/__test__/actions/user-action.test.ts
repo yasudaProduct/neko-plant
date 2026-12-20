@@ -1,50 +1,46 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+    addPet,
+    deletePet,
     getMyPets,
     getPublicUserPets,
     getUserPlantCollection,
     getUserProfile,
     getUserProfileByAuthId,
     getUserStats,
+    updatePet,
     updateUser,
     updateUserImage,
-    updatePet,
 } from '@/actions/user-action';
 import type { Db } from '@/core/db';
+import { addPet as addPetCore } from '@/core/pet/add-pet';
+import { deletePet as deletePetCore } from '@/core/pet/delete-pet';
 import { listMyPets } from '@/core/pet/list-my-pets';
 import { listUserPets } from '@/core/pet/list-user-pets';
+import { updatePet as updatePetCore } from '@/core/pet/update-pet';
+import { fail, ok } from '@/core/result';
 import { getMyProfile } from '@/core/user/get-my-profile';
 import { getUserProfile as getUserProfileCore } from '@/core/user/get-user-profile';
 import { getUserStats as getUserStatsCore } from '@/core/user/get-user-stats';
 import { listUserPlantCollection } from '@/core/user/list-user-plant-collection';
+import { updateProfile } from '@/core/user/update-profile';
+import { updateProfileImage } from '@/core/user/update-profile-image';
 import { STORAGE_PATH } from '@/lib/const';
 import { getActor } from '@/lib/core-adapter';
+import { getPrisma } from '@/lib/prisma';
+import { reportError } from '@/lib/report-error';
+import { revalidatePath } from 'next/cache';
 import { ActionErrorCode } from '@/types/common';
-import { createClient } from '@/lib/supabase/server';
-import prisma, { getPrisma } from '@/lib/prisma';
-import { SupabaseClient } from '@supabase/supabase-js';
+import { SexType } from '@/types/neko';
 
-// 読み取りの中身（DB の読み方・本人かの判定）は core のテスト（src/__test__/core/user/・src/__test__/core/pet/）で確かめる。
-// ここでは、読み取りについては、ログインしたユーザーと入力を core に渡すことと、画像のパスを公開 URL にすることだけを見る。
-// 書き込み（updateUser など）は、まだ Prisma を直接使っているので、Prisma をモックして確かめる（移行計画の 1-2d ② で core に移す）
+// 中身（入力の検証・認可・DB の読み書き）は core のテスト（src/__test__/core/user/・src/__test__/core/pet/）で確かめる。
+// ここでは、ログインしたユーザーと入力を core に渡すことと、core の結果の変換だけを見る。
+// 変換は、読み取りなら画像のパスを公開 URL にすること、書き込みならページの再検証とエラーの通知
+vi.mock('@/lib/prisma', () => ({
+    getPrisma: vi.fn(),
+}));
 
-// Prismaのモック (書き込み用の default export と、core に渡す db を返す getPrisma)
-vi.mock('@/lib/prisma', () => {
-    const prisma = {
-        public_users: {
-            findFirst: vi.fn(),
-            update: vi.fn(),
-        },
-        pets: {
-            findUnique: vi.fn(),
-            update: vi.fn(),
-        },
-    };
-    return { default: prisma, getPrisma: vi.fn() };
-});
-
-// getActor だけを差し替える
+// getActor だけを差し替え、core のエラーを ActionResult に変える toActionResult は本物を使う
 vi.mock('@/lib/core-adapter', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/core-adapter')>()),
     getActor: vi.fn(),
@@ -70,6 +66,14 @@ vi.mock('@/core/user/list-user-plant-collection', () => ({
     listUserPlantCollection: vi.fn(),
 }));
 
+vi.mock('@/core/user/update-profile', () => ({
+    updateProfile: vi.fn(),
+}));
+
+vi.mock('@/core/user/update-profile-image', () => ({
+    updateProfileImage: vi.fn(),
+}));
+
 vi.mock('@/core/pet/list-my-pets', () => ({
     listMyPets: vi.fn(),
 }));
@@ -78,32 +82,35 @@ vi.mock('@/core/pet/list-user-pets', () => ({
     listUserPets: vi.fn(),
 }));
 
+vi.mock('@/core/pet/add-pet', () => ({
+    addPet: vi.fn(),
+}));
+
+vi.mock('@/core/pet/update-pet', () => ({
+    updatePet: vi.fn(),
+}));
+
+vi.mock('@/core/pet/delete-pet', () => ({
+    deletePet: vi.fn(),
+}));
+
 vi.mock('next/cache', () => ({
     revalidatePath: vi.fn(),
+}));
+
+vi.mock('@/lib/report-error', () => ({
+    reportError: vi.fn(),
 }));
 
 /** core に渡す db。中身は core のテストで確かめるので、ここでは getPrisma() の db がそのまま渡ることだけを見る */
 const db = {} as Db;
 const actor = { authId: 'test-auth-id' };
 
-const mockUser = { id: 'test-auth-id' };
-const mockPublicUser = {
-    id: 1,
-    auth_id: mockUser.id,
-    alias_id: 'testuser',
-    name: 'テストユーザー',
-    image: null,
-    role: 'user',
-    created_at: new Date(),
-};
+const loginRequired = { success: false, code: ActionErrorCode.AUTH_REQUIRED, message: 'ログインが必要です。' };
 
-function mockSupabase(user: { id: string } | null) {
-    const client = {
-        auth: {
-            getUser: vi.fn().mockResolvedValue({ data: { user } }),
-        },
-    };
-    vi.mocked(createClient).mockResolvedValue(client as unknown as SupabaseClient);
+/** 再検証したページのパス（呼んだ順） */
+function revalidatedPaths() {
+    return vi.mocked(revalidatePath).mock.calls.map(([path]) => path);
 }
 
 describe('User Actions', () => {
@@ -281,160 +288,214 @@ describe('User Actions', () => {
     });
 
     describe('updateUser', () => {
-        it('名前が21文字以上の場合はエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        it('未ログインの場合は core を呼ばずに AUTH_REQUIRED', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
 
-            await expect(updateUser('あ'.repeat(21), 'testuser')).rejects.toThrow();
+            await expect(updateUser('新しい名前', 'newalias')).resolves.toEqual(loginRequired);
+            expect(updateProfile).not.toHaveBeenCalled();
         });
 
-        it('aliasIdが英字以外を含む場合はエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        it('ログインしたユーザーと入力を core に渡し、設定と新しいユーザーIDの公開プロフィールを再検証する', async () => {
+            vi.mocked(updateProfile).mockResolvedValue(ok({ aliasId: 'newalias' }));
 
-            await expect(updateUser('テスト', 'test123')).rejects.toThrow();
+            const result = await updateUser('新しい名前', 'newalias', 'こんにちは');
+
+            expect(updateProfile).toHaveBeenCalledWith(db, actor, { name: '新しい名前', aliasId: 'newalias', bio: 'こんにちは' });
+            expect(result).toEqual({ success: true, message: 'プロフィールを更新しました。' });
+            expect(revalidatedPaths()).toEqual(['/settings/profile', '/newalias']);
         });
 
-        it('別ユーザーが使用中のaliasIdはエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst)
-                .mockResolvedValueOnce(mockPublicUser as any) // 自分の取得
-                .mockResolvedValueOnce({ id: 2 } as any);     // 重複チェック: 他人がヒット
+        it('core の業務上のエラー（使用中のユーザーIDなど）は、コードとメッセージをそのまま返し、再検証も通知もしない', async () => {
+            vi.mocked(updateProfile).mockResolvedValue(fail(ActionErrorCode.ALREADY_EXISTS, 'このユーザーIDは既に使用されています。'));
 
-            await expect(updateUser('テスト', 'takenalias')).rejects.toThrow('既に使用されています');
-            expect(prisma.public_users.update).not.toHaveBeenCalled();
+            const result = await updateUser('新しい名前', 'sakura');
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.ALREADY_EXISTS, message: 'このユーザーIDは既に使用されています。' });
+            expect(revalidatePath).not.toHaveBeenCalled();
+            expect(reportError).not.toHaveBeenCalled();
         });
 
-        it('予約語のaliasIdはエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        it('core が throw したら通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB down');
+            vi.mocked(updateProfile).mockRejectedValue(error);
 
-            await expect(updateUser('テスト', 'admin')).rejects.toThrow('使用できません');
-            expect(prisma.public_users.update).not.toHaveBeenCalled();
-        });
+            const result = await updateUser('新しい名前', 'newalias');
 
-        it('正常系: ユーザー情報を更新する', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst)
-                .mockResolvedValueOnce(mockPublicUser as any) // 自分の取得
-                .mockResolvedValueOnce(null);                 // 重複チェック: 空き
-
-            await updateUser('新しい名前', 'newalias');
-
-            expect(prisma.public_users.update).toHaveBeenCalledWith({
-                where: { id: 1 },
-                data: { name: '新しい名前', alias_id: 'newalias' },
-            });
-        });
-
-        it('自己紹介が301文字以上の場合はエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
-
-            await expect(updateUser('テスト', 'testuser', 'あ'.repeat(301))).rejects.toThrow(
-                '自己紹介は300文字以内で入力してください'
-            );
-            expect(prisma.public_users.update).not.toHaveBeenCalled();
-        });
-
-        it('正常系: 自己紹介つきで更新する', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst)
-                .mockResolvedValueOnce(mockPublicUser as any)
-                .mockResolvedValueOnce(null);
-
-            await updateUser('新しい名前', 'newalias', 'こんにちは');
-
-            expect(prisma.public_users.update).toHaveBeenCalledWith({
-                where: { id: 1 },
-                data: { name: '新しい名前', alias_id: 'newalias', bio: 'こんにちは' },
-            });
-        });
-
-        it('自己紹介が空白のみの場合はnullとして保存する', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst)
-                .mockResolvedValueOnce(mockPublicUser as any)
-                .mockResolvedValueOnce(null);
-
-            await updateUser('新しい名前', 'newalias', '   ');
-
-            expect(prisma.public_users.update).toHaveBeenCalledWith({
-                where: { id: 1 },
-                data: { name: '新しい名前', alias_id: 'newalias', bio: null },
-            });
+            expect(result).toEqual({ success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: 'プロフィールの更新に失敗しました。' });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'updateUser' });
         });
     });
 
     describe('updateUserImage', () => {
-        it('他人のフォルダのパスはエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        const imagePath = 'test-auth-id/profile_20260712.jpg';
 
-            await expect(updateUserImage('other-auth-id/profile_x.jpg')).rejects.toThrow('画像の指定が不正です');
-            expect(prisma.public_users.update).not.toHaveBeenCalled();
+        it('未ログインの場合は core を呼ばずに AUTH_REQUIRED', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
+
+            await expect(updateUserImage(imagePath)).resolves.toEqual(loginRequired);
+            expect(updateProfileImage).not.toHaveBeenCalled();
         });
 
-        it('パストラバーサルを含むパスはエラー', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        it('ログインしたユーザーと画像のパスを core に渡し、設定のページを再検証する', async () => {
+            vi.mocked(updateProfileImage).mockResolvedValue(ok());
 
-            await expect(updateUserImage(`${mockUser.id}/../other/profile_x.jpg`)).rejects.toThrow('画像の指定が不正です');
+            const result = await updateUserImage(imagePath);
+
+            expect(updateProfileImage).toHaveBeenCalledWith(db, actor, { imagePath });
+            expect(result).toEqual({ success: true, message: 'プロフィール画像を変更しました。' });
+            expect(revalidatedPaths()).toEqual(['/settings/profile']);
         });
 
-        it('正常系: 自分のフォルダのパスでプロフィール画像を更新する', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        it('core の業務上のエラー（他人のフォルダの画像など）は、そのまま返し、再検証も通知もしない', async () => {
+            vi.mocked(updateProfileImage).mockResolvedValue(fail(ActionErrorCode.VALIDATION_ERROR, '画像の指定が不正です。'));
 
-            const imagePath = `${mockUser.id}/profile_20260712.jpg`;
-            await updateUserImage(imagePath);
+            const result = await updateUserImage('other-auth-id/profile_x.jpg');
 
-            expect(prisma.public_users.update).toHaveBeenCalledWith({
-                where: { id: 1 },
-                data: { image: imagePath },
+            expect(result).toEqual({ success: false, code: ActionErrorCode.VALIDATION_ERROR, message: '画像の指定が不正です。' });
+            expect(revalidatePath).not.toHaveBeenCalled();
+            expect(reportError).not.toHaveBeenCalled();
+        });
+
+        it('core が throw したら通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB down');
+            vi.mocked(updateProfileImage).mockRejectedValue(error);
+
+            const result = await updateUserImage(imagePath);
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: 'プロフィール画像の変更に失敗しました。' });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'updateUserImage' });
+        });
+    });
+
+    describe('addPet', () => {
+        it('未ログインの場合は core を呼ばずに AUTH_REQUIRED', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
+
+            await expect(addPet('ミケ', 1)).resolves.toEqual(loginRequired);
+            expect(addPetCore).not.toHaveBeenCalled();
+        });
+
+        it('ログインしたユーザーと入力を core に渡し、猫の ID を返して、飼い主の公開プロフィールを再検証する', async () => {
+            vi.mocked(addPetCore).mockResolvedValue(ok({ petId: 3, aliasId: 'testuser' }));
+
+            const result = await addPet('ミケ', 1, 'test-auth-id/pet_a.jpg', SexType.FEMALE, '2020/05/01', 6);
+
+            expect(addPetCore).toHaveBeenCalledWith(db, actor, {
+                name: 'ミケ',
+                speciesId: 1,
+                imagePath: 'test-auth-id/pet_a.jpg',
+                sex: 'female',
+                birthday: '2020/05/01',
+                age: 6,
             });
+            expect(result).toEqual({ success: true, data: { petId: 3 } });
+            expect(revalidatedPaths()).toEqual(['/testuser']);
+        });
+
+        it('core の業務上のエラー（無い猫種など）は、そのまま返し、再検証も通知もしない', async () => {
+            vi.mocked(addPetCore).mockResolvedValue(fail(ActionErrorCode.NOT_FOUND, '猫種が見つかりません。'));
+
+            const result = await addPet('ミケ', 999);
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.NOT_FOUND, message: '猫種が見つかりません。' });
+            expect(revalidatePath).not.toHaveBeenCalled();
+            expect(reportError).not.toHaveBeenCalled();
+        });
+
+        it('core が throw したら通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB down');
+            vi.mocked(addPetCore).mockRejectedValue(error);
+
+            const result = await addPet('ミケ', 1);
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: '猫の追加に失敗しました。' });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'addPet' });
         });
     });
 
     describe('updatePet', () => {
-        it('他人のフォルダのパスはVALIDATION_ERROR', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        it('未ログインの場合は core を呼ばずに AUTH_REQUIRED', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
 
-            const result = await updatePet(3, 'ミケ', 1, 'other-auth-id/pet_x.jpg');
-
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.VALIDATION_ERROR);
-            expect(prisma.pets.update).not.toHaveBeenCalled();
+            await expect(updatePet(3, 'ミケ', 1)).resolves.toEqual(loginRequired);
+            expect(updatePetCore).not.toHaveBeenCalled();
         });
 
-        it('正常系: 画像パスありで飼い猫を更新する', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
-            vi.mocked(prisma.pets.findUnique).mockResolvedValue({ id: 3, user_id: 1 } as any);
+        it('ログインしたユーザーと入力を core に渡し、飼い主の公開プロフィールを再検証する', async () => {
+            vi.mocked(updatePetCore).mockResolvedValue(ok({ aliasId: 'testuser' }));
 
-            const imagePath = `${mockUser.id}/pet_uuid.jpg`;
-            const result = await updatePet(3, 'ミケ', 1, imagePath);
+            const result = await updatePet(3, 'ミケ', 2, 'test-auth-id/pet_b.jpg', SexType.MALE, '2021-01-02', 5);
 
-            expect(result.success).toBe(true);
-            expect(prisma.pets.update).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    where: { id: 3, user_id: 1 },
-                    data: expect.objectContaining({ image: imagePath }),
-                }),
-            );
+            expect(updatePetCore).toHaveBeenCalledWith(db, actor, {
+                petId: 3,
+                name: 'ミケ',
+                speciesId: 2,
+                imagePath: 'test-auth-id/pet_b.jpg',
+                sex: 'male',
+                birthday: '2021-01-02',
+                age: 5,
+            });
+            expect(result).toEqual({ success: true, message: '飼い猫を更新しました。' });
+            expect(revalidatedPaths()).toEqual(['/testuser']);
         });
 
-        it('正常系: 画像パスなしなら画像は更新しない', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
-            vi.mocked(prisma.pets.findUnique).mockResolvedValue({ id: 3, user_id: 1 } as any);
+        it('core の業務上のエラー（他人の猫など）は、そのまま返し、再検証も通知もしない', async () => {
+            vi.mocked(updatePetCore).mockResolvedValue(fail(ActionErrorCode.NOT_FOUND, '飼い猫が見つかりません。'));
+
+            const result = await updatePet(4, 'ミケ', 1);
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.NOT_FOUND, message: '飼い猫が見つかりません。' });
+            expect(revalidatePath).not.toHaveBeenCalled();
+            expect(reportError).not.toHaveBeenCalled();
+        });
+
+        it('core が throw したら通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB down');
+            vi.mocked(updatePetCore).mockRejectedValue(error);
 
             const result = await updatePet(3, 'ミケ', 1);
 
-            expect(result.success).toBe(true);
-            const updateArg = vi.mocked(prisma.pets.update).mock.calls[0][0];
-            expect(updateArg.data).not.toHaveProperty('image');
+            expect(result).toEqual({ success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: '飼い猫を更新できませんでした。' });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'updatePet', petId: 3 });
+        });
+    });
+
+    describe('deletePet', () => {
+        it('未ログインの場合は core を呼ばずに AUTH_REQUIRED', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
+
+            await expect(deletePet(3)).resolves.toEqual(loginRequired);
+            expect(deletePetCore).not.toHaveBeenCalled();
+        });
+
+        it('ログインしたユーザーと猫の ID を core に渡し、飼い主の公開プロフィールを再検証する', async () => {
+            vi.mocked(deletePetCore).mockResolvedValue(ok({ aliasId: 'testuser' }));
+
+            const result = await deletePet(3);
+
+            expect(deletePetCore).toHaveBeenCalledWith(db, actor, { petId: 3 });
+            expect(result).toEqual({ success: true, message: '飼い猫を削除しました。' });
+            expect(revalidatedPaths()).toEqual(['/testuser']);
+        });
+
+        it('core の業務上のエラー（別のタブで消した猫など）は、そのまま返し、再検証も通知もしない', async () => {
+            vi.mocked(deletePetCore).mockResolvedValue(fail(ActionErrorCode.NOT_FOUND, '飼い猫が見つかりません。'));
+
+            const result = await deletePet(3);
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.NOT_FOUND, message: '飼い猫が見つかりません。' });
+            expect(revalidatePath).not.toHaveBeenCalled();
+            expect(reportError).not.toHaveBeenCalled();
+        });
+
+        it('core が throw したら通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB down');
+            vi.mocked(deletePetCore).mockRejectedValue(error);
+
+            const result = await deletePet(3);
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.INTERNAL_SERVER_ERROR, message: '飼い猫を削除できませんでした。' });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'deletePet', petId: 3 });
         });
     });
 });

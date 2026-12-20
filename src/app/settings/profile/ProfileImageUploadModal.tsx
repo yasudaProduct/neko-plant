@@ -91,7 +91,12 @@ export default function ProfileImageUploadModal({}: ProfileImageUploadModalProps
       imagePath = `${user.id}/${generateImageName("profile")}.jpg`;
       await uploadImagesToBucket("user_profiles", [{ path: imagePath, file: processed }]);
 
-      await updateUserImage(imagePath);
+      const result = await updateUserImage(imagePath);
+      if (!result.success) {
+        await removeUploadedImagesBestEffort("user_profiles", [imagePath]);
+        error({ title: "プロフィール画像の変更に失敗しました。", description: result.message });
+        return;
+      }
       success({
         title: "プロフィール画像を変更しました。",
       });

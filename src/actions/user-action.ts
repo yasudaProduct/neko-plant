@@ -3,33 +3,36 @@
 import { Pet, SexType } from "@/types/neko";
 import { UserProfile } from "@/types/user";
 import { UserPlantCollectionItem, UserStats } from "@/types/post";
-import { MAX_PET_NAME_LENGTH, MAX_USER_BIO_LENGTH, STORAGE_PATH } from "@/lib/const";
+import { STORAGE_PATH } from "@/lib/const";
+import { addPet as addPetCore } from "@/core/pet/add-pet";
+import { deletePet as deletePetCore } from "@/core/pet/delete-pet";
 import { listMyPets } from "@/core/pet/list-my-pets";
 import { listUserPets } from "@/core/pet/list-user-pets";
 import type { MyPetData, PetData } from "@/core/pet/types";
-import { isValidOwnedImagePath } from "@/core/storage-path";
+import { updatePet as updatePetCore } from "@/core/pet/update-pet";
 import { getMyProfile } from "@/core/user/get-my-profile";
 import { getUserProfile as getUserProfileCore } from "@/core/user/get-user-profile";
 import { getUserStats as getUserStatsCore } from "@/core/user/get-user-stats";
 import { listUserPlantCollection } from "@/core/user/list-user-plant-collection";
 import type { UserProfileData } from "@/core/user/types";
-import { getActor } from "@/lib/core-adapter";
-import prisma, { getPrisma } from "@/lib/prisma";
-import { createClient } from "@/lib/supabase/server";
-import { pets } from "@/generated/prisma/client";
+import { updateProfile } from "@/core/user/update-profile";
+import { updateProfileImage } from "@/core/user/update-profile-image";
+import { getActor, toActionResult } from "@/lib/core-adapter";
+import { getPrisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { ActionErrorCode, ActionResult } from "@/types/common";
 import { reportError } from "@/lib/report-error";
 
-// 読み取りの中身は core（src/core/user/・src/core/pet/）にある。ここでは、ログインしたユーザーを渡して core を呼び、
-// 画像のパスを公開 URL に変えて返す（doc/03-architecture/core.md）。
-// 書き込み（プロフィールの更新・猫の追加など）は、まだ Prisma を直接使っている（移行計画の 1-2d ② で core に移す）
+// 中身は core（src/core/user/・src/core/pet/）にある。ここでは、ログインしたユーザーを渡して core を呼び、
+// 読み取りは画像のパスを公開 URL に変えて返す。書き込みは、ページの再検証とエラーの通知をして ActionResult を返す
+// （doc/03-architecture/core.md）
 
-/** プロフィールURL /{aliasId} と衝突するため予約する ID (すべて小文字で保持) */
-const RESERVED_ALIAS_IDS = new Set([
-    "admin", "api", "auth", "contact", "news", "plants", "posts",
-    "privacy", "settings", "signin", "signup", "terms", "zukan",
-]);
+/** ログインしていないときの戻り値 */
+const LOGIN_REQUIRED = {
+    success: false,
+    code: ActionErrorCode.AUTH_REQUIRED,
+    message: "ログインが必要です。",
+} as const satisfies ActionResult;
 
 /** core のプロフィール（画像は Storage の中のパス）を、画面に渡す形（画像は公開 URL）に変える */
 function toUserProfile(profile: UserProfileData): UserProfile {
@@ -109,311 +112,136 @@ export async function getPublicUserPets(userId: number): Promise<Pet[] | undefin
     return pets.length > 0 ? pets.map(toPublicPet) : undefined;
 }
 
-export async function updateUser(name: string, aliasId: string, bio?: string) {
-    const supabase = await createClient();
+/** ログインしたユーザーのプロフィール（名前・ユーザーID・自己紹介）を変える。bio を省くと自己紹介は今のまま */
+export async function updateUser(name: string, aliasId: string, bio?: string): Promise<ActionResult> {
+    try {
+        const actor = await getActor();
+        if (!actor) {
+            return LOGIN_REQUIRED;
+        }
 
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
+        const result = await updateProfile(getPrisma(), actor, { name, aliasId, bio });
+        if (!result.ok) {
+            return toActionResult(result.error);
+        }
 
-    if (!user) {
-        throw new Error("ユーザーが見つかりません。");
+        revalidatePath(`/settings/profile`);
+        // 公開プロフィールにも名前・自己紹介が表示されるためキャッシュを破棄する
+        revalidatePath(`/${result.value.aliasId}`);
+
+        return { success: true, message: "プロフィールを更新しました。" };
+    } catch (error) {
+        reportError(error, { scope: "updateUser" });
+        return {
+            success: false,
+            code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+            message: "プロフィールの更新に失敗しました。",
+        };
     }
-
-    const userData = await prisma.public_users.findFirst({
-        where: {
-            auth_id: user.id,
-        },
-    });
-
-    if (!userData) {
-        throw new Error("ユーザーが見つかりません");
-    }
-
-    // 入力チェック
-    if (name.length > 20) {
-        throw new Error("名前は20文字以内で入力してください");
-    }
-
-    if (aliasId.length > 10) {
-        throw new Error("ユーザーIDは10文字以内で入力してください");
-    }
-
-    if (!aliasId.match(/^[a-zA-Z]+$/)) {
-        throw new Error("ユーザーIDは半角英字で入力してください");
-    }
-
-    // ルート名等と衝突する ID は不可 (プロフィールURL /{aliasId} が解決できなくなる・なりすまし防止)
-    if (RESERVED_ALIAS_IDS.has(aliasId.toLowerCase())) {
-        throw new Error("このユーザーIDは使用できません");
-    }
-
-    const trimmedBio = bio?.trim();
-    if (trimmedBio && trimmedBio.length > MAX_USER_BIO_LENGTH) {
-        throw new Error(`自己紹介は${MAX_USER_BIO_LENGTH}文字以内で入力してください`);
-    }
-
-    // 大文字小文字違いも含めて重複を拒否 (DB側にも lower(alias_id) の一意制約あり)
-    const duplicated = await prisma.public_users.findFirst({
-        where: {
-            id: { not: userData.id },
-            alias_id: { equals: aliasId, mode: "insensitive" },
-        },
-        select: { id: true },
-    });
-    if (duplicated) {
-        throw new Error("このユーザーIDは既に使用されています");
-    }
-
-    // ユーザー情報を更新 (bio は引数で渡されたときだけ更新し、省略時は既存値を保持する)
-    await prisma.public_users.update({
-        where: {
-            id: userData.id,
-        },
-        data: {
-            name: name,
-            alias_id: aliasId,
-            ...(bio !== undefined ? { bio: trimmedBio || null } : {}),
-        },
-    });
-
-    revalidatePath(`/settings/profile`);
-    // 公開プロフィールにも名前・自己紹介が表示されるためキャッシュを破棄する
-    revalidatePath(`/${aliasId}`);
 }
 
 /** クライアントが user_profiles バケットへ直接アップロード済みのパスを受け取る */
-export async function updateUserImage(imagePath: string) {
-    const supabase = await createClient();
+export async function updateUserImage(imagePath: string): Promise<ActionResult> {
+    try {
+        const actor = await getActor();
+        if (!actor) {
+            return LOGIN_REQUIRED;
+        }
 
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
+        const result = await updateProfileImage(getPrisma(), actor, { imagePath });
+        if (!result.ok) {
+            return toActionResult(result.error);
+        }
 
-    if (!user) {
-        throw new Error("ユーザーが見つかりません");
+        revalidatePath(`/settings/profile`);
+
+        return { success: true, message: "プロフィール画像を変更しました。" };
+    } catch (error) {
+        reportError(error, { scope: "updateUserImage" });
+        return {
+            success: false,
+            code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+            message: "プロフィール画像の変更に失敗しました。",
+        };
     }
-
-    const userData = await prisma.public_users.findFirst({
-        where: {
-            auth_id: user.id,
-        },
-    });
-
-    if (!userData) {
-        throw new Error("ユーザーが見つかりません");
-    }
-
-    if (!isValidOwnedImagePath(imagePath, userData.auth_id)) {
-        throw new Error("画像の指定が不正です");
-    }
-
-    await prisma.public_users.update({
-        where: {
-            id: userData.id,
-        },
-        data: {
-            image: imagePath,
-        },
-    });
-
-    revalidatePath(`/settings/profile`);
-
 }
 
 /** imagePath はクライアントが user_pets バケットへ直接アップロード済みのパス */
 export async function addPet(name: string, speciesId: number, imagePath?: string, sex?: SexType, birthday?: string, age?: number): Promise<ActionResult<{ petId: number }>> {
-    const supabase = await createClient();
-    const {
-        data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-        return {
-            success: false,
-            code: ActionErrorCode.AUTH_REQUIRED,
-            message: "ユーザーが見つかりません",
-        };
-    }
-
-    const userData = await prisma.public_users.findFirst({
-        where: {
-            auth_id: user.id,
-        },
-    });
-
-    // TODO userIdを取得するのめんどくさくない？ authIdをpublic_usersの主キーにした方がいい？
-
-    if (!userData) {
-        return {
-            success: false,
-            code: ActionErrorCode.AUTH_REQUIRED,
-            message: "ユーザーが見つかりません",
-        };
-    }
-
-    if (!name || name.length > MAX_PET_NAME_LENGTH) {
-        return {
-            success: false,
-            code: ActionErrorCode.VALIDATION_ERROR,
-            message: `猫の名前は1〜${MAX_PET_NAME_LENGTH}文字で入力してください`,
-        };
-    }
-
-    if (imagePath && !isValidOwnedImagePath(imagePath, userData.auth_id)) {
-        return {
-            success: false,
-            code: ActionErrorCode.VALIDATION_ERROR,
-            message: "画像の指定が不正です",
-        };
-    }
-
     try {
-        const pet = await prisma.pets.create({
-            data: {
-                name: name,
-                neko_id: speciesId,
-                user_id: userData.id,
-                sex: sex as SexType,
-                age: age,
-                birthday: birthday ? new Date(birthday) : undefined,
-                image: imagePath,
-            } as pets,
-        });
+        const actor = await getActor();
+        if (!actor) {
+            return LOGIN_REQUIRED;
+        }
 
-        revalidatePath(`/${userData.alias_id}`);
-        return { success: true, data: { petId: pet.id } };
+        const result = await addPetCore(getPrisma(), actor, { name, speciesId, imagePath, sex, birthday, age });
+        if (!result.ok) {
+            return toActionResult(result.error);
+        }
+
+        revalidatePath(`/${result.value.aliasId}`);
+
+        return { success: true, data: { petId: result.value.petId } };
     } catch (error) {
         reportError(error, { scope: "addPet" });
         return {
             success: false,
             code: ActionErrorCode.INTERNAL_SERVER_ERROR,
-            message: "猫の追加に失敗しました",
+            message: "猫の追加に失敗しました。",
         };
     }
 }
 
-/** imagePath はクライアントが user_pets バケットへ直接アップロード済みのパス */
+/** imagePath はクライアントが user_pets バケットへ直接アップロード済みのパス。写真・性別・誕生日・年齢は、省くと今のまま */
 export async function updatePet(petId: number, name: string, speciesId: number, imagePath?: string, sex?: SexType, birthday?: string, age?: number): Promise<ActionResult> {
-    const supabase = await createClient();
-    const {
-        data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-        return {
-            success: false,
-            code: ActionErrorCode.AUTH_REQUIRED,
-            message: "ユーザーが見つかりません",
-        };
-    }
-
-    const userData = await prisma.public_users.findFirst({
-        where: {
-            auth_id: user.id,
-        },
-    });
-
-    // TODO userIdを取得するのめんどくさくない？ authIdをpublic_usersの主キーにした方がいい？
-
-    if (!userData) {
-        return {
-            success: false,
-            code: ActionErrorCode.AUTH_REQUIRED,
-            message: "ユーザーが見つかりません",
-        };
-    }
-
-    if (!name || name.length > MAX_PET_NAME_LENGTH) {
-        return {
-            success: false,
-            code: ActionErrorCode.VALIDATION_ERROR,
-            message: `猫の名前は1〜${MAX_PET_NAME_LENGTH}文字で入力してください`,
-        };
-    }
-
-    if (imagePath && !isValidOwnedImagePath(imagePath, userData.auth_id)) {
-        return {
-            success: false,
-            code: ActionErrorCode.VALIDATION_ERROR,
-            message: "画像の指定が不正です",
-        };
-    }
-
     try {
-        const pet = await prisma.pets.findUnique({
-            where: {
-                id: petId,
-                user_id: userData.id,
-            },
-        });
-
-        if (!pet) {
-            return {
-                success: false,
-                code: ActionErrorCode.NOT_FOUND,
-                message: "飼い猫が見つかりません",
-            };
+        const actor = await getActor();
+        if (!actor) {
+            return LOGIN_REQUIRED;
         }
 
-        await prisma.pets.update({
-            where: {
-                id: petId,
-                user_id: userData.id,
-            },
-            data: {
-                name: name,
-                neko_id: speciesId,
-                sex: sex as SexType,
-                birthday: birthday ? new Date(birthday) : undefined,
-                age: age,
-                ...(imagePath ? { image: imagePath } : {}),
-            },
-        });
+        const result = await updatePetCore(getPrisma(), actor, { petId, name, speciesId, imagePath, sex, birthday, age });
+        if (!result.ok) {
+            return toActionResult(result.error);
+        }
 
-        revalidatePath(`/${userData.alias_id}`);
-        return {
-            success: true,
-            message: "飼い猫を更新しました",
-        };
+        revalidatePath(`/${result.value.aliasId}`);
 
+        return { success: true, message: "飼い猫を更新しました。" };
     } catch (error) {
         reportError(error, { scope: "updatePet", petId });
         return {
             success: false,
             code: ActionErrorCode.INTERNAL_SERVER_ERROR,
-            message: "飼い猫を更新できませんでした",
+            message: "飼い猫を更新できませんでした。",
         };
     }
 }
 
-export async function deletePet(petId: number) {
-    const supabase = await createClient();
-    const {
-        data: { user } } = await supabase.auth.getUser();
+/** 自分の飼い猫を消す。猫を付けた投稿からは、猫のタグだけが外れる */
+export async function deletePet(petId: number): Promise<ActionResult> {
+    try {
+        const actor = await getActor();
+        if (!actor) {
+            return LOGIN_REQUIRED;
+        }
 
-    if (!user) {
-        throw new Error("ユーザーが見つかりません");
+        const result = await deletePetCore(getPrisma(), actor, { petId });
+        if (!result.ok) {
+            return toActionResult(result.error);
+        }
+
+        revalidatePath(`/${result.value.aliasId}`);
+
+        return { success: true, message: "飼い猫を削除しました。" };
+    } catch (error) {
+        reportError(error, { scope: "deletePet", petId });
+        return {
+            success: false,
+            code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+            message: "飼い猫を削除できませんでした。",
+        };
     }
-
-    const userData = await prisma.public_users.findFirst({
-        where: {
-            auth_id: user.id,
-        },
-    });
-
-    if (!userData) {
-        throw new Error("ユーザーが見つかりません");
-    }
-
-    const petData = await prisma.pets.delete({
-        where: {
-            id: petId,
-            user_id: userData.id,
-        },
-    });
-
-    revalidatePath(`/${userData.alias_id}`);
-
-    return petData;
 }
 
 /** 投稿から自動集計した「一緒に暮らしている植物」コレクションを取得する */

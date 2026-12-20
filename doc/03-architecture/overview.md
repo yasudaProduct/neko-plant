@@ -92,7 +92,7 @@ export すると、クライアントから直接呼べる無認証エンドポ�
 1. クライアント側で縮小・JPEG化（`src/lib/client-image.ts`、長辺 2048px / 品質 0.85）
 2. ブラウザから Storage へ直接 PUT（RLS ポリシーが `{auth_id}/...` のパスを強制）
 3. Server Action にはアップロード済みの**パス文字列だけ**を渡す
-4. サーバー側（投稿は core の `createPost()`）で `isValidOwnedImagePath()`（`src/core/storage-path.ts`）により、
+4. サーバー側（core の `createPost()`・`updateProfileImage()`・`addPet()`・`updatePet()`）で `isValidOwnedImagePath()`（`src/core/storage-path.ts`）により、
    そのパスが本当に自分のフォルダ配下かを再検証する
 
 Vercel のリクエストボディ上限（4.5MB）を回避しつつ、パス偽装も防ぐ設計です。

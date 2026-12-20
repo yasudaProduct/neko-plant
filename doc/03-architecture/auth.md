@@ -62,8 +62,10 @@ Supabase Security Advisor の警告対象になります。また `anon` / `auth
 2. 予約語でない（`admin`, `api`, `auth`, `contact`, `news`, `plants`, `posts`, `privacy`, `settings`, `signin`, `signup`, `terms`, `zukan`）
 3. 既存ユーザーと重複しない
 
-> **予約語リストは `src/lib` の `RESERVED_ALIAS_IDS` と同期させてください。**
-> DB 側とアプリ側の2箇所に存在します。
+> **予約語リストは `src/core/user/limits.ts` の `RESERVED_ALIAS_IDS` と同期させてください。**
+> DB 側（`public.create_user_for_auth()`）とアプリ側の2箇所に存在します。
+> アプリ側は、プロフィールの設定でユーザーIDを変えるとき（core の `updateProfile()`）に、形式・予約語・ほかの人との重複を大文字小文字を区別せずに確かめます。
+> 重複は保存の直前に確かめ、同時に保存されて一意インデックスに当たったとき（P2002）も、同じ「このユーザーIDは既に使用されています。」を返します。
 
 ### ランダム生成
 

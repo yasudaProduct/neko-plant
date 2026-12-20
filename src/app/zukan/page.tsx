@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Metadata } from "next";
 import { BookHeart, Sprout } from "lucide-react";
-import { searchPlants, PlantFilter, PlantSortBy } from "@/actions/plant-action";
+import { searchPlants } from "@/actions/plant-action";
+import type { PlantFilter, PlantSortBy } from "@/types/plant";
 import { getSiteStats } from "@/actions/post-action";
 import FilterPills from "@/components/np/FilterPills";
 import SortSelect from "@/components/np/SortSelect";

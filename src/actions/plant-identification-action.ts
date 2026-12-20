@@ -1,6 +1,6 @@
 "use server";
 
-import prisma from "@/lib/prisma";
+import prisma, { getPrisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import {
   getAiProviderConfig,
@@ -11,8 +11,8 @@ import {
   AI_IDENTIFY_RATE_LIMIT_PER_DAY,
   AI_IDENTIFY_RATE_LIMIT_PER_MINUTE,
 } from "@/lib/const";
-import { normalizePlantName, plantNameKey } from "@/lib/plant-name";
-import { findPlantsByNameKeys } from "@/lib/plant-name-query";
+import { normalizePlantName, plantNameKey } from "@/core/plant/plant-name";
+import { findPlantsByNameKeys } from "@/core/plant/plant-name-query";
 import { ActionErrorCode, ActionResult } from "@/types/common";
 import { reportError } from "@/lib/report-error";
 
@@ -250,7 +250,7 @@ export async function identifyPlantFromImage(
 
     // 既存植物との照合も正規化キーで行う。完全一致だけで引くと AI が 'monstera' と
     // 返したときに既存の 'Monstera' に当たらず、UIに誤った「新規」バッジが出てしまう
-    const matches = await findPlantsByNameKeys(normalizedCandidates.map((c) => c.name));
+    const matches = await findPlantsByNameKeys(getPrisma(), normalizedCandidates.map((c) => c.name));
 
     const candidates: PlantIdentificationCandidate[] = normalizedCandidates
       .slice(0, 5)

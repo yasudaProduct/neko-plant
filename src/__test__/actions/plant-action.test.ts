@@ -1,377 +1,315 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     addPlant,
     deletePlant,
     getPlant,
+    getPlants,
     searchPlantName,
     searchPlants,
     updatePlant,
 } from '@/actions/plant-action';
-import { createClient } from '@/lib/supabase/server';
-import prisma from '@/lib/prisma';
-import { Prisma } from '@/generated/prisma/client';
-import { SupabaseClient } from '@supabase/supabase-js';
+import type { Db } from '@/core/db';
+import { addPlant as addPlantCore } from '@/core/plant/add-plant';
+import { deletePlant as deletePlantCore } from '@/core/plant/delete-plant';
+import { getPlant as getPlantCore } from '@/core/plant/get-plant';
+import { listPlants } from '@/core/plant/list-plants';
+import { searchPlantNames } from '@/core/plant/search-plant-names';
+import type { PlantData } from '@/core/plant/types';
+import { updatePlant as updatePlantCore } from '@/core/plant/update-plant';
+import { ErrorCode, fail, ok } from '@/core/result';
+import { STORAGE_PATH } from '@/lib/const';
+import { getActor } from '@/lib/core-adapter';
+import { getPrisma } from '@/lib/prisma';
+import { reportError } from '@/lib/report-error';
 import { ActionErrorCode } from '@/types/common';
 
-// Prismaのモック
-vi.mock('@/lib/prisma', () => {
-    const prisma = {
-        plants: {
-            findMany: vi.fn(),
-            findFirst: vi.fn(),
-            findUnique: vi.fn(),
-            count: vi.fn(),
-            create: vi.fn(),
-            update: vi.fn(),
-            delete: vi.fn(),
-        },
-        public_users: {
-            findFirst: vi.fn(),
-        },
-        $queryRaw: vi.fn(),
-    };
-    return { default: prisma };
-});
+// 植物の中身（入力の検証・認可・DB の読み書き）は core のテスト（src/__test__/core/plant/）で確かめる。
+// ここでは、ログインしたユーザーと入力を core に渡すことと、core の結果の変換だけを見る。
+// 変換は、読み取りなら写真のパスを公開 URL にすること、書き込みなら ActionResult にすることとエラーの通知
+vi.mock('@/lib/prisma', () => ({
+    getPrisma: vi.fn(),
+}));
+
+// getActor だけを差し替え、core のエラーを ActionResult に変える toActionResult は本物を使う
+vi.mock('@/lib/core-adapter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/core-adapter')>()),
+    getActor: vi.fn(),
+}));
 
 vi.mock('@/lib/supabase/server', () => ({
     createClient: vi.fn(),
 }));
 
-vi.mock('next/cache', () => ({
-    revalidatePath: vi.fn(),
+vi.mock('@/core/plant/list-plants', () => ({
+    listPlants: vi.fn(),
 }));
 
-const mockUser = { id: 'test-auth-id' };
+vi.mock('@/core/plant/get-plant', () => ({
+    getPlant: vi.fn(),
+}));
 
-function mockSupabase(user: { id: string } | null) {
-    const client = {
-        auth: {
-            getUser: vi.fn().mockResolvedValue({ data: { user } }),
-        },
-    };
-    vi.mocked(createClient).mockResolvedValue(client as unknown as SupabaseClient);
-}
+vi.mock('@/core/plant/search-plant-names', () => ({
+    searchPlantNames: vi.fn(),
+}));
 
-/** updatePlant / deletePlant の管理者チェックが参照する role をモックする */
-function mockRole(role: string | null) {
-    vi.mocked(prisma.public_users.findFirst).mockResolvedValue(
-        role ? ({ role } as any) : null,
-    );
-}
+vi.mock('@/core/plant/add-plant', () => ({
+    addPlant: vi.fn(),
+}));
 
-/**
- * addPlant / updatePlant の重複チェック (findPlantByNameKey) をモックする。
- * 正規化キーでの照合は式インデックスを使うため $queryRaw で実装されている。
- */
-function mockNameKeyLookup(plant: { id: number; name: string } | null) {
-    vi.mocked(prisma.$queryRaw).mockResolvedValue((plant ? [plant] : []) as any);
-}
+vi.mock('@/core/plant/update-plant', () => ({
+    updatePlant: vi.fn(),
+}));
 
-// searchPlants用の詳細データ (post_plants経由の最新投稿画像を含む)
-const plantDetailRow = (id: number, name: string, imageUrl?: string) => ({
-    id,
-    name,
-    scientific_name: null,
-    family: null,
-    genus: null,
-    species: null,
-    post_plants: imageUrl
-        ? [{ posts: { post_images: [{ image_url: imageUrl }] } }]
-        : [],
-});
+vi.mock('@/core/plant/delete-plant', () => ({
+    deletePlant: vi.fn(),
+}));
+
+vi.mock('@/lib/report-error', () => ({
+    reportError: vi.fn(),
+}));
+
+/** core に渡す db。中身は core のテストで確かめるので、ここでは getPrisma() の db がそのまま渡ることだけを見る */
+const db = {} as Db;
+const actor = { authId: 'test-auth-id' };
+
+/** core が返す植物 (写真は Storage の中のパス) */
+const plantData: PlantData = {
+    id: 5,
+    name: 'パキラ',
+    scientificName: 'Pachira glabra',
+    family: 'アオイ科',
+    mainImagePath: 'auth-1/10/1_a.jpg',
+    postCount: 3,
+    catCount: 2,
+};
 
 describe('Plant Actions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(getPrisma).mockReturnValue(db);
+        vi.mocked(getActor).mockResolvedValue(actor);
     });
 
-    describe('searchPlants', () => {
-        it('共存実績付きで植物を返す', async () => {
-            // 1回目: 件数 / 2回目: ページID / 3回目: 共存集計
-            vi.mocked(prisma.$queryRaw)
-                .mockResolvedValueOnce([{ count: BigInt(2) }] as any)
-                .mockResolvedValueOnce([{ id: 5 }, { id: 6 }] as any)
-                .mockResolvedValueOnce([
-                    { plant_id: 5, post_count: BigInt(3), cat_count: BigInt(2) },
-                ] as any);
-            vi.mocked(prisma.plants.findMany).mockResolvedValue([
-                plantDetailRow(6, 'モンステラ'),
-                plantDetailRow(5, 'パキラ', 'auth/1/1_a.png'),
-            ] as any);
+    describe('読み取り', () => {
+        it('searchPlants: 条件を core に渡し、写真のパスを公開 URL に、分類を今までの名前にして返す', async () => {
+            vi.mocked(listPlants).mockResolvedValue({
+                plants: [plantData, { id: 6, name: 'モンステラ', postCount: 0, catCount: 0 }],
+                totalCount: 2,
+            });
 
-            const result = await searchPlants('', 'cats', 1, 9, 'all');
+            const result = await searchPlants('パキ', 'posts', 2, 18, 'proven');
 
-            expect(result.totalCount).toBe(2);
-            expect(result.plants).toHaveLength(2);
-
-            // IDの順序はRaw SQLの結果順 (5 -> 6) を維持する
-            expect(result.plants[0].id).toBe(5);
-            expect(result.plants[0].catCount).toBe(2);
-            expect(result.plants[0].postCount).toBe(3);
-            expect(result.plants[0].mainImageUrl).toContain('/storage/v1/object/public/posts/auth/1/1_a.png');
-
-            expect(result.plants[1].id).toBe(6);
-            expect(result.plants[1].catCount).toBe(0);
+            expect(listPlants).toHaveBeenCalledWith(db, {
+                query: 'パキ', sortBy: 'posts', filter: 'proven', page: 2, pageSize: 18,
+            });
+            expect(result).toEqual({
+                plants: [
+                    {
+                        id: 5,
+                        name: 'パキラ',
+                        mainImageUrl: STORAGE_PATH.POST + 'auth-1/10/1_a.jpg',
+                        scientific_name: 'Pachira glabra',
+                        family: 'アオイ科',
+                        postCount: 3,
+                        catCount: 2,
+                    },
+                    // 投稿のない植物は写真なし
+                    { id: 6, name: 'モンステラ', postCount: 0, catCount: 0 },
+                ],
+                totalCount: 2,
+            });
+            expect(result.plants[0].mainImageUrl).toContain('/storage/v1/object/public/posts/auth-1/10/1_a.jpg');
             expect(result.plants[1].mainImageUrl).toBeUndefined();
         });
 
-        it('結果が0件の場合は空配列を返す', async () => {
-            vi.mocked(prisma.$queryRaw)
-                .mockResolvedValueOnce([{ count: BigInt(0) }] as any)
-                .mockResolvedValueOnce([] as any);
+        it('getPlants: 検索語なしで並べる (既定は共存実績の順・1ページ目・9件・全て)', async () => {
+            vi.mocked(listPlants).mockResolvedValue({ plants: [], totalCount: 0 });
 
-            const result = await searchPlants('存在しない植物', 'cats', 1, 9, 'all');
+            await getPlants();
+            await getPlants('cats', 1, 5, 'proven');
 
-            expect(result).toEqual({ plants: [], totalCount: 0 });
-            expect(prisma.plants.findMany).not.toHaveBeenCalled();
+            expect(listPlants).toHaveBeenNthCalledWith(1, db, { query: '', sortBy: 'cats', filter: 'all', page: 1, pageSize: 9 });
+            expect(listPlants).toHaveBeenNthCalledWith(2, db, { query: '', sortBy: 'cats', filter: 'proven', page: 1, pageSize: 5 });
         });
-    });
 
-    describe('searchPlantName', () => {
-        it('名前の部分一致で検索する', async () => {
-            vi.mocked(prisma.plants.findMany).mockResolvedValue([
-                { id: 1, name: 'パキラ' },
-            ] as any);
+        it('getPlant: 植物を画面に渡す形にして返す。無ければ undefined', async () => {
+            vi.mocked(getPlantCore).mockResolvedValueOnce(plantData).mockResolvedValueOnce(null);
+
+            const plant = await getPlant(5);
+            const missing = await getPlant(999);
+
+            expect(getPlantCore).toHaveBeenNthCalledWith(1, db, { plantId: 5 });
+            expect(plant?.mainImageUrl).toBe(STORAGE_PATH.POST + 'auth-1/10/1_a.jpg');
+            expect(plant?.scientific_name).toBe('Pachira glabra');
+            expect(missing).toBeUndefined();
+        });
+
+        it('searchPlantName: 語を core に渡し、結果をそのまま返す', async () => {
+            vi.mocked(searchPlantNames).mockResolvedValue([{ id: 1, name: 'パキラ' }]);
 
             const result = await searchPlantName('パキ');
 
+            expect(searchPlantNames).toHaveBeenCalledWith(db, { query: 'パキ' });
             expect(result).toEqual([{ id: 1, name: 'パキラ' }]);
-        });
-
-        it('大文字小文字を区別せず、正規化したクエリで検索する', async () => {
-            vi.mocked(prisma.plants.findMany).mockResolvedValue([
-                { id: 1, name: 'Monstera' },
-            ] as any);
-
-            // 'monstera' で 'Monstera' が引けないと新規登録に進んで一意違反になる
-            await searchPlantName('　ｍｏｎｓｔｅｒａ　');
-
-            expect(prisma.plants.findMany).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    where: { name: { contains: 'monstera', mode: 'insensitive' } },
-                }),
-            );
-        });
-    });
-
-    describe('getPlant', () => {
-        it('植物と共存実績を返す', async () => {
-            vi.mocked(prisma.plants.findMany).mockResolvedValue([
-                plantDetailRow(5, 'パキラ'),
-            ] as any);
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([
-                { plant_id: 5, post_count: BigInt(4), cat_count: BigInt(3) },
-            ] as any);
-
-            const plant = await getPlant(5);
-
-            expect(plant).toBeDefined();
-            expect(plant?.name).toBe('パキラ');
-            expect(plant?.postCount).toBe(4);
-            expect(plant?.catCount).toBe(3);
-        });
-
-        it('存在しない場合はundefined', async () => {
-            vi.mocked(prisma.plants.findMany).mockResolvedValue([] as any);
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([] as any);
-
-            const plant = await getPlant(999);
-
-            expect(plant).toBeUndefined();
         });
     });
 
     describe('addPlant', () => {
-        it('未ログインの場合はAUTH_REQUIRED', async () => {
-            mockSupabase(null);
+        it('ログインしていなければ AUTH_REQUIRED (core を呼ばない)', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
 
             const result = await addPlant('パキラ');
 
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.AUTH_REQUIRED);
+            expect(result).toEqual({ success: false, code: ActionErrorCode.AUTH_REQUIRED });
+            expect(addPlantCore).not.toHaveBeenCalled();
         });
 
-        it('名前が空の場合はVALIDATION_ERROR', async () => {
-            mockSupabase(mockUser);
-
-            const result = await addPlant('');
-
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.VALIDATION_ERROR);
-        });
-
-        it('51文字以上はVALIDATION_ERROR', async () => {
-            mockSupabase(mockUser);
-
-            const result = await addPlant('あ'.repeat(51));
-
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.VALIDATION_ERROR);
-        });
-
-        it('重複する場合はALREADY_EXISTSと既存IDを返す', async () => {
-            mockSupabase(mockUser);
-            mockNameKeyLookup({ id: 5, name: 'パキラ' });
-
-            const result = await addPlant('パキラ');
-
-            expect(result.success).toBe(false);
-            if (!result.success) {
-                expect(result.code).toBe(ActionErrorCode.ALREADY_EXISTS);
-                expect(result.data?.plantId).toBe(5);
-            }
-        });
-
-        it('正常系: 植物を作成しIDを返す', async () => {
-            mockSupabase(mockUser);
-            mockNameKeyLookup(null);
-            vi.mocked(prisma.plants.create).mockResolvedValue({ id: 7, name: '新しい植物' } as any);
+        it('ログインしたユーザーと名前を core に渡し、作った植物の ID を返す', async () => {
+            vi.mocked(addPlantCore).mockResolvedValue(ok({ plantId: 7 }));
 
             const result = await addPlant('新しい植物');
 
-            expect(result.success).toBe(true);
-            if (result.success) expect(result.data?.plantId).toBe(7);
+            expect(addPlantCore).toHaveBeenCalledWith(db, actor, { name: '新しい植物' });
+            expect(result).toEqual({ success: true, data: { plantId: 7 } });
         });
 
-        it('全角・半角カナ・連続空白を正規化して保存する (大文字小文字は保持)', async () => {
-            mockSupabase(mockUser);
-            mockNameKeyLookup(null);
-            vi.mocked(prisma.plants.create).mockResolvedValue({ id: 8 } as any);
-
-            await addPlant('　Ｍｏｎｓｔｅｒａ　ﾃﾞﾘｼｵｰｻ ');
-
-            // 表示名なので大文字は残し、表記だけ揃える
-            // (期待値は plants_name_normalized_key の式を PG で評価した結果と一致)
-            expect(prisma.plants.create).toHaveBeenCalledWith({
-                data: { name: 'Monstera デリシオーサ' },
-            });
-        });
-
-        it('空白のみの名前はVALIDATION_ERROR', async () => {
-            mockSupabase(mockUser);
-
-            const result = await addPlant('　  　');
-
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.VALIDATION_ERROR);
-            expect(prisma.plants.create).not.toHaveBeenCalled();
-        });
-
-        it('競合でP2002が出た場合はALREADY_EXISTSにフォールバックする', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.$queryRaw)
-                .mockResolvedValueOnce([] as any)                            // 事前チェック: 重複なし
-                .mockResolvedValueOnce([{ id: 9, name: 'パキラ' }] as any);  // P2002 後の再検索
-            vi.mocked(prisma.plants.create).mockRejectedValue(
-                new Prisma.PrismaClientKnownRequestError('unique violation', {
-                    code: 'P2002',
-                    clientVersion: 'test',
-                }),
+        it('名前が重なれば、core のエラーと既にある植物の ID をそのまま返す', async () => {
+            vi.mocked(addPlantCore).mockResolvedValue(
+                fail(ErrorCode.ALREADY_EXISTS, '植物名が重複しています。', { plantId: 5 }),
             );
 
             const result = await addPlant('パキラ');
 
-            expect(result.success).toBe(false);
-            if (!result.success) {
-                expect(result.code).toBe(ActionErrorCode.ALREADY_EXISTS);
-                expect(result.data?.plantId).toBe(9);
-            }
+            expect(result).toEqual({
+                success: false,
+                code: ActionErrorCode.ALREADY_EXISTS,
+                message: '植物名が重複しています。',
+                data: { plantId: 5 },
+            });
+        });
+
+        it('想定外の例外は通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB に繋がらない');
+            vi.mocked(addPlantCore).mockRejectedValue(error);
+
+            const result = await addPlant('パキラ');
+
+            expect(result).toEqual({
+                success: false,
+                code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+                message: '植物の追加に失敗しました。',
+            });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'addPlant' });
         });
     });
 
     describe('updatePlant', () => {
-        it('一般ユーザーはFORBIDDEN', async () => {
-            mockSupabase(mockUser);
-            mockRole('user');
+        it('画面の形 (scientific_name など) を core の形にして渡し、植物の ID を返す', async () => {
+            vi.mocked(updatePlantCore).mockResolvedValue(ok({ plantId: 1 }));
 
-            const result = await updatePlant(1, { name: 'パキラ' });
+            const result = await updatePlant(1, { name: 'パキラ', scientific_name: 'Pachira glabra', family: 'アオイ科' });
 
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.FORBIDDEN);
-            expect(prisma.plants.update).not.toHaveBeenCalled();
+            expect(updatePlantCore).toHaveBeenCalledWith(db, actor, {
+                plantId: 1,
+                name: 'パキラ',
+                scientificName: 'Pachira glabra',
+                family: 'アオイ科',
+                genus: undefined,
+                species: undefined,
+            });
+            expect(result).toEqual({ success: true, data: { plantId: 1 } });
         });
 
-        it('別の植物と名前が重複する場合はALREADY_EXISTS', async () => {
-            mockSupabase(mockUser);
-            mockRole('admin');
-            mockNameKeyLookup({ id: 2, name: 'パキラ' });
-
-            const result = await updatePlant(1, { name: 'パキラ' });
-
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.ALREADY_EXISTS);
-        });
-
-        it('正常系: 管理者は植物を更新できる', async () => {
-            mockSupabase(mockUser);
-            mockRole('admin');
-            mockNameKeyLookup(null);
-            vi.mocked(prisma.plants.update).mockResolvedValue({ id: 1 } as any);
-
-            const result = await updatePlant(1, { name: 'パキラ', family: 'アオイ科' });
-
-            expect(result.success).toBe(true);
-            expect(prisma.plants.update).toHaveBeenCalled();
-        });
-
-        it('正規化した名前で更新する', async () => {
-            mockSupabase(mockUser);
-            mockRole('admin');
-            mockNameKeyLookup(null);
-            vi.mocked(prisma.plants.update).mockResolvedValue({ id: 1 } as any);
-
-            await updatePlant(1, { name: '  モンステラ　デリシオーサ  ' });
-
-            expect(prisma.plants.update).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    data: expect.objectContaining({ name: 'モンステラ デリシオーサ' }),
-                }),
+        it('core のエラー (管理者でないなど) をそのまま返す', async () => {
+            vi.mocked(updatePlantCore).mockResolvedValue(
+                fail(ErrorCode.FORBIDDEN, '植物の編集には管理者権限が必要です。'),
             );
+
+            const result = await updatePlant(1, { name: 'パキラ' });
+
+            expect(result).toEqual({
+                success: false,
+                code: ActionErrorCode.FORBIDDEN,
+                message: '植物の編集には管理者権限が必要です。',
+            });
         });
 
-        it('51文字以上はVALIDATION_ERROR', async () => {
-            mockSupabase(mockUser);
-            mockRole('admin');
+        it('植物の値が無い呼び出し (画面からは送られない) でも例外にせず、検証を core に任せる', async () => {
+            vi.mocked(updatePlantCore).mockResolvedValue(
+                fail(ErrorCode.VALIDATION_ERROR, '入力内容を確認してください。'),
+            );
 
-            const result = await updatePlant(1, { name: 'あ'.repeat(51) });
+            const result = await updatePlant(1, null as never);
 
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.VALIDATION_ERROR);
-            expect(prisma.plants.update).not.toHaveBeenCalled();
+            expect(updatePlantCore).toHaveBeenCalledWith(db, actor, expect.objectContaining({ plantId: 1, name: undefined }));
+            expect(result).toMatchObject({ success: false, code: ActionErrorCode.VALIDATION_ERROR });
+            expect(reportError).not.toHaveBeenCalled();
+        });
+
+        it('ログインしていなければ AUTH_REQUIRED (core を呼ばない)', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
+
+            const result = await updatePlant(1, { name: 'パキラ' });
+
+            expect(result).toEqual({ success: false, code: ActionErrorCode.AUTH_REQUIRED });
+            expect(updatePlantCore).not.toHaveBeenCalled();
+        });
+
+        it('想定外の例外は通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB に繋がらない');
+            vi.mocked(updatePlantCore).mockRejectedValue(error);
+
+            const result = await updatePlant(1, { name: 'パキラ' });
+
+            expect(result).toEqual({
+                success: false,
+                code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+                message: '植物の更新に失敗しました。',
+            });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'updatePlant', plantId: 1 });
         });
     });
 
     describe('deletePlant', () => {
-        it('一般ユーザーはFORBIDDEN', async () => {
-            mockSupabase(mockUser);
-            mockRole('user');
+        it('ログインしたユーザーと植物の ID を core に渡し、消したことを返す', async () => {
+            vi.mocked(deletePlantCore).mockResolvedValue(ok());
 
             const result = await deletePlant(1);
 
-            expect(result.success).toBe(false);
-            if (!result.success) expect(result.code).toBe(ActionErrorCode.FORBIDDEN);
-            expect(prisma.plants.delete).not.toHaveBeenCalled();
+            expect(deletePlantCore).toHaveBeenCalledWith(db, actor, { plantId: 1 });
+            expect(result).toEqual({ success: true, title: '削除しました。' });
         });
 
-        it('正常系: 管理者は植物を削除できる', async () => {
-            mockSupabase(mockUser);
-            mockRole('admin');
-            vi.mocked(prisma.plants.delete).mockResolvedValue({ id: 1 } as any);
+        it('core のエラー (植物が無いなど) をそのまま返す', async () => {
+            vi.mocked(deletePlantCore).mockResolvedValue(fail(ErrorCode.NOT_FOUND, '植物が見つかりません。'));
 
-            const result = await deletePlant(1);
+            const result = await deletePlant(999);
 
-            expect(result.success).toBe(true);
-            expect(prisma.plants.delete).toHaveBeenCalledWith({ where: { id: 1 } });
+            expect(result).toEqual({ success: false, code: ActionErrorCode.NOT_FOUND, message: '植物が見つかりません。' });
+            expect(reportError).not.toHaveBeenCalled();
         });
 
-        it('未ログインの場合はAUTH_REQUIRED', async () => {
-            mockSupabase(null);
+        it('ログインしていなければ AUTH_REQUIRED (core を呼ばない)', async () => {
+            vi.mocked(getActor).mockResolvedValue(null);
 
             const result = await deletePlant(1);
 
-            expect(result.success).toBe(false);
-            expect(prisma.plants.delete).not.toHaveBeenCalled();
+            expect(result).toEqual({ success: false, code: ActionErrorCode.AUTH_REQUIRED });
+            expect(deletePlantCore).not.toHaveBeenCalled();
+        });
+
+        it('想定外の例外は通知して INTERNAL_SERVER_ERROR', async () => {
+            const error = new Error('DB に繋がらない');
+            vi.mocked(deletePlantCore).mockRejectedValue(error);
+
+            const result = await deletePlant(1);
+
+            expect(result).toEqual({
+                success: false,
+                code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+                message: '植物の削除に失敗しました。',
+            });
+            expect(reportError).toHaveBeenCalledWith(error, { scope: 'deletePlant', plantId: 1 });
         });
     });
 });

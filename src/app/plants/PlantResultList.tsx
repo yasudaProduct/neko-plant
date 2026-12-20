@@ -1,6 +1,7 @@
 "use client";
 
-import { PlantFilter, PlantSortBy, searchPlants } from "@/actions/plant-action";
+import { searchPlants } from "@/actions/plant-action";
+import type { PlantFilter, PlantSortBy } from "@/types/plant";
 import { Plant } from "@/types/plant";
 import PlantResultCard from "@/components/np/PlantResultCard";
 import LoadMoreButton from "@/components/np/LoadMoreButton";

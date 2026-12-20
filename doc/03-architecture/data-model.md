@@ -86,18 +86,22 @@ NFKC で畳まれて初めて `\s` で拾えます（順序を逆にすると `�
 | 場所 | 役割 |
 | --- | --- |
 | マイグレーション `20260809152920_*` | 一意インデックスの式（正） |
-| `src/lib/plant-name.ts` | `normalizePlantName`（保存する表示名。大文字小文字は保持）と `plantNameKey`（重複判定キー。lower まで適用） |
-| `src/lib/plant-name-query.ts` | `findPlantByNameKey` / `findPlantsByNameKeys`。式インデックスを使わせるため Raw SQL |
+| `src/core/plant/plant-name.ts` | `normalizePlantName`（保存する表示名。大文字小文字は保持）と `plantNameKey`（重複判定キー。lower まで適用） |
+| `src/core/plant/plant-name-query.ts` | `findPlantByNameKey` / `findPlantsByNameKeys`。式インデックスを使わせるため Raw SQL |
+
+この2つのファイルは以前 `src/lib/` にありました（移行計画の 1-2c で core に移しました）。
+マイグレーション `20260809152920_*` のコメントには古い場所が残っていますが、適用済みのマイグレーションは書き換えません
+（main にマージすると本番への `supabase db push` が動くため）。
 
 実装上の注意:
 
 - **Prisma は式インデックスを表現できません。** `prisma db pull` しても `schema.prisma` には
   doc コメントが付くだけで `@@unique` は生成されず、`upsert` / `connectOrCreate` も使えません。
   「`findPlantByNameKey` で事前チェック → `create` → P2002 を握って既存IDを返す」パターンを維持します
-- `addPlant` / `updatePlant` は P2002（一意違反）を `ALREADY_EXISTS` + 既存IDに変換します。
+- `addPlant` / `updatePlant`（`src/core/plant/`）は P2002（一意違反）を `ALREADY_EXISTS` + 既存IDに変換します（`plant-name-input.ts`）。
   投稿フローは新規植物を逐次登録するため、二度押しや同時登録で競合が実際に起きます。
   ここで `INTERNAL_SERVER_ERROR` を返すと「植物は登録済みなのに投稿できない」失敗になります
-- `searchPlantName` は `mode: "insensitive"` です。ここが大文字小文字を区別すると、
+- 投稿画面の植物の検索（core の `searchPlantNames`。Server Action は `searchPlantName`）は `mode: "insensitive"` です。ここが大文字小文字を区別すると、
   ユーザーが `monstera` と入力しても既存の `Monstera` を見つけられず新規登録に進み、一意違反になります
 - AI判定（`plant-identification-action.ts`）の既存植物との照合も正規化キーで行います。
   完全一致だけで引くと、AIが `monstera` と返したときに `Monstera` に当たらず重複登録に進みます
@@ -122,9 +126,9 @@ GROUP BY ppl.plant_id
 **投稿数ではなくユニーク猫数を使う理由**は、同一ユーザーが同じ猫で何度も投稿しても
 実績が水増しされないようにするためです（[../01-product/service-description.md](../01-product/service-description.md) §5.2）。
 
-植物ごとにまとめて数える処理は `src/core/coexistence/count-coexistence.ts` の `countCoexistence()` で、投稿の一覧と詳細の共存バッジが使います。
-植物の一覧と詳細は、まだ `src/actions/plant-action.ts` の `fetchCoexistenceMap()`（同じ SQL）を使っています（移行計画の 1-2c で `countCoexistence()` に切り替えます）。
-共存実績での絞り込み・並び替えが必要なため、**ID の選択は Raw SQL、詳細の取得は Prisma** という2段構えになっています。
+植物ごとにまとめて数える処理は `src/core/coexistence/count-coexistence.ts` の `countCoexistence()` で、投稿の一覧と詳細の共存バッジと、植物の一覧と詳細が使います。
+植物の一覧（`src/core/plant/list-plants.ts`）は共存実績での絞り込み・並び替えが必要なため、
+**ID の選択は Raw SQL、詳細の取得は Prisma** という2段構えになっています。
 
 ### 表示ランク
 

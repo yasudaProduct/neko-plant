@@ -25,7 +25,7 @@ import { createPost } from "@/actions/post-action";
 import { addPlant } from "@/actions/plant-action";
 import { identifyPlantFromImage } from "@/actions/plant-identification-action";
 import PetFormDialog from "@/app/settings/cats/PetFormDialog";
-import { normalizePlantName, plantNameKey } from "@/lib/plant-name";
+import { normalizePlantName, plantNameKey } from "@/core/plant/plant-name";
 import PhotoPlantSection, {
   plantKey,
   type PostPhoto,

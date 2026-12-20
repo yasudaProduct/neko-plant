@@ -22,22 +22,32 @@ import { useToast } from "@/hooks/use-toast";
 import { useState } from "react";
 import Image from "next/image";
 import { updateUser } from "@/actions/user-action";
-import { MAX_USER_BIO_LENGTH } from "@/lib/const";
+import {
+  ALIAS_ID_PATTERN,
+  MAX_ALIAS_ID_LENGTH,
+  MAX_USER_BIO_LENGTH,
+  MAX_USER_NAME_LENGTH,
+} from "@/core/user/limits";
 interface UserProfileProps {
   userProfile: UserProfile;
 }
 
+// 上限と文言は core の検証（src/core/user/update-profile.ts）と同じにする。
+// 予約語とほかの人との重複は、保存したときに core が確かめ、理由をトーストで出す
 const userProfileSchema = z.object({
   name: z
     .string()
     .min(1, { message: "ユーザー名は必須です。" })
-    .max(20, { message: "ユーザー名は20文字以内で入力してください。" }),
+    .max(MAX_USER_NAME_LENGTH, {
+      message: `ユーザー名は${MAX_USER_NAME_LENGTH}文字以内で入力してください。`,
+    }),
   aliasId: z
     .string()
     .min(1, { message: "ユーザーIDは必須です。" })
-    .max(10, { message: "ユーザーIDは10文字以内で入力してください。" })
-    // サーバー側 (updateUser) の検証と一致させる (数字を許すとサーバーで弾かれ原因が伝わらない)
-    .regex(/^[a-zA-Z]+$/, { message: "ユーザーIDは半角英字で入力してください。" }),
+    .max(MAX_ALIAS_ID_LENGTH, {
+      message: `ユーザーIDは${MAX_ALIAS_ID_LENGTH}文字以内で入力してください。`,
+    })
+    .regex(ALIAS_ID_PATTERN, { message: "ユーザーIDは半角英字で入力してください。" }),
   bio: z
     .string()
     .max(MAX_USER_BIO_LENGTH, {
@@ -61,7 +71,12 @@ export default function AccountPageContent({ userProfile }: UserProfileProps) {
   const handleSubmit = async (formData: z.infer<typeof userProfileSchema>) => {
     try {
       setIsSubmitting(true);
-      await updateUser(formData.name, formData.aliasId, formData.bio);
+      const result = await updateUser(formData.name, formData.aliasId, formData.bio);
+      if (!result.success) {
+        // 使われているユーザーIDなど、理由をそのまま出す
+        error({ title: "更新に失敗しました", description: result.message });
+        return;
+      }
 
       success({
         title: "更新しました",

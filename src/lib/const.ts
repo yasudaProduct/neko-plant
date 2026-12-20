@@ -25,9 +25,3 @@ export const IMAGE_MAX_EDGE = 2048;
 
 /** アップロード画像のJPEG品質 */
 export const IMAGE_JPEG_QUALITY = 0.85;
-
-/** 猫の名前の文字数上限 */
-export const MAX_PET_NAME_LENGTH = 50;
-
-/** ユーザーの自己紹介の最大文字数 */
-export const MAX_USER_BIO_LENGTH = 300;

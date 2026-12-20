@@ -57,6 +57,25 @@ test.describe('プロフィール（ログイン済み） @user', () => {
     await expect(page.getByRole('link', { name: 'プロフィール編集' })).toBeVisible();
     await expect(page.getByRole('link', { name: '猫プロフィールを編集' })).toBeVisible();
   });
+
+  test('ほかの人が使っているユーザーIDで保存すると、理由が出て、ユーザーIDは変わらない（M5）', async ({ page }) => {
+    await page.goto('/settings/profile');
+    await page.waitForLoadState('networkidle');
+
+    // ユーザーIDの入力欄（id は displayName）
+    const aliasInput = page.locator('input#displayName');
+    await expect(aliasInput).toHaveValue('testuser');
+
+    // sakura はシードの別のユーザーが使っている。保存は失敗するので、データは変わらない
+    await aliasInput.fill('sakura');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+
+    await expect(page.locator('li[role="status"]')).toContainText('このユーザーIDは既に使用されています。');
+    await page.screenshot({ path: screenshotDir + 'profile-alias-taken.png', fullPage: true });
+
+    await page.reload();
+    await expect(page.locator('input#displayName')).toHaveValue('testuser');
+  });
 });
 
 test.describe('猫プロフィール管理 @user', () => {

@@ -42,7 +42,8 @@ import {
   uploadImagesToBucket,
 } from "@/lib/client-image";
 import { createClient } from "@/lib/supabase/client";
-import { MAX_PET_NAME_LENGTH, MAX_UPLOAD_SOURCE_IMAGE_SIZE } from "@/lib/const";
+import { MAX_UPLOAD_SOURCE_IMAGE_SIZE } from "@/lib/const";
+import { MAX_PET_NAME_LENGTH } from "@/core/pet/limits";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DatePicker } from "@/components/ui/datepicker";
 
@@ -123,7 +124,12 @@ export default function PetFormDialog({ pet, nekoSpecies, trigger, onCreated }: 
 
     setIsDeleting(true);
     try {
-      await deletePet(pet.id);
+      const result = await deletePet(pet.id);
+      if (!result.success) {
+        // 別のタブで消した猫なら「飼い猫が見つかりません。」など、理由をそのまま出す
+        error({ title: "猫プロフィールの削除に失敗しました", description: result.message });
+        return;
+      }
       success({ title: "猫プロフィールを削除しました" });
       setIsOpen(false);
       router.refresh();

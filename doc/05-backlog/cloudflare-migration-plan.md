@@ -348,6 +348,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > 1-2 は、1-2a（`src/core/` の土台と猫種の一覧）を [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取りと共存実績の集計）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 1-2b の2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
+> 1-2c からあとの進み具合は、[1-2](#1-2-srccore-を作りserver-actions-の中身を移すd1) の節に書いています。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -385,12 +386,13 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 
 #### 1-2. `src/core/` を作り、Server Actions の中身を移す（D1）
 
-> **進み具合: 1-2a〜1-2c を本番に出しました。**
+> **進み具合: 1-2a〜1-2c と 1-2d の1つ目を本番に出しました。**
 > 1-2a は [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取り）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
 > 1-2c の1つ目（植物の読み書きと植物名の正規化）は [#152](https://github.com/yasudaProduct/neko-plant/pull/152) で develop にマージし、[#153](https://github.com/yasudaProduct/neko-plant/pull/153) で本番に出しました（2026-12-20）。
 > 2つ目（AI 判定の回数の上限・判定の記録・既存の植物との突き合わせ）は [#154](https://github.com/yasudaProduct/neko-plant/pull/154) で develop にマージし、[#155](https://github.com/yasudaProduct/neko-plant/pull/155) で本番に出しました（2026-12-20）。
+> 1-2d の1つ目（ユーザーと猫の読み取り）は [#156](https://github.com/yasudaProduct/neko-plant/pull/156) で develop にマージし、[#157](https://github.com/yasudaProduct/neko-plant/pull/157) で本番に出しました（2026-12-20）。
 > 1-2a の本番では、`/api/health` が 200 を返すこと、投稿の検索（`/plants?tab=posts`）の猫種の選択肢が 49 件すべて名前の順に出て、
 > ID と名前だけを含むことを確かめました。ログインが要る猫の登録（`/settings/cats`）と投稿（`/posts/new`）の選択肢は、未ログインでは開けないので確かめていません。
 > 1-2b の1つ目の本番では、フィード（`/`）、投稿の検索（検索語と猫種）、植物ページ、投稿の詳細、プロフィールが 200 を返し、写真の公開 URL と共存実績の猫の数が出ることを確かめました。
@@ -401,6 +403,11 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > 植物ページの ID として正しくない値は、`/plants/1.5` と `/plants/2147483648` が、前の 500 エラーから 404 になりました（`9007199254740993`・`0`・`-1`・`abc` も 404）。
 > 2つ目の後は、未ログインで投稿画面（`/posts/new`）を開くとログイン画面に移ることも確かめました。
 > ログインが要る操作（植物の登録、管理者による植物の編集、投稿画面の AI 判定）の確認の結果は、まだ記録していません。
+> 1-2d の1つ目の本番では、ログインなしで 40 項目を確かめました。`/api/health`、フィード、植物の一覧・図鑑・お知らせ、植物ページ（編集の導線は出ない）が 200 を返すこと。
+> ユーザーのプロフィールが 200 を返し、プロフィールの集計（投稿・猫・植物の数）がページの内容と合い、植物コレクションと写真（画像の最適化を通したもの）が出ること。
+> ページに送る猫の情報に性別・誕生日・年齢と `auth_id` が含まれず、猫種は ID と名前だけであること。編集の導線が出ないこと。ユーザーIDの大文字違いと、無いユーザーIDが 404 になること。
+> 設定・投稿・管理画面がログイン画面に、植物の編集がトップに移ること。
+> マージから本番の反映までが短く、反映の前の本番を記録できなかったので、前後の比較はしていません。ログインが要る画面の確認の結果は、まだ記録していません。
 > どれも本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。決まりと今の形は [core.md](../03-architecture/core.md) が正です。
 
 業務ロジックを `src/core/` に切り出し、Server Actions（`src/actions/*.ts`、`src/app/**/actions.ts`）を

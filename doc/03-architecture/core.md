@@ -7,8 +7,9 @@ API のフレームワークを後から選べるように、core は Next.js �
 > **移行中です。** Server Actions の中身を、ドメインごとに core へ移しています（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)）。
 > 今 core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計、
 > 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）、AI 判定（回数の上限・判定の記録・既存の植物との突き合わせ）、
-> ユーザーと猫の読み取り（プロフィール・プロフィールの集計・植物コレクション・猫の一覧）です。
-> まだ移していない Server Actions は、今までどおり Prisma を直接使っています。
+> ユーザーと猫（プロフィール・プロフィールの集計・植物コレクション・猫の一覧の読み取りと、プロフィールの更新・プロフィール画像の変更・
+> 猫の追加・編集・削除、退会で消す画像のパスの収集）です。
+> まだ移していないもの（管理画面の集計・ユーザーの一覧・権限の変更、sitemap、`/api/health`）は、今までどおり Prisma を直接使っています（移行計画の 1-2e）。
 
 ## 全体の形
 
@@ -43,7 +44,8 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 
 - **環境変数を読まない。** 必要な設定値（AI 判定のレート制限など）は引数で渡す。Workers と Node.js で環境変数の渡り方が違うため
 - **外部サービスを呼ばない。** Storage の削除、AI 判定の API、Notion、Webhook は呼び出し側で行う。core は「消すべき画像のパス」などを戻り値で返す
-  （例: `post/delete-post.ts` の `imagePaths`。web は service_role のクライアントで Storage から消す）
+  （例: `post/delete-post.ts` の `imagePaths`。web は service_role のクライアントで Storage から消す）。
+  退会も同じで、core（`user/collect-account-images.ts`）は消す画像のパスを集めるだけにし、Auth のユーザーと Storage の画像は web が消す
 - **`revalidatePath` とエラーの通知（`reportError`）は呼び出し側で行う。** どちらも Next.js（`after()`）や Workers（`waitUntil`）に依存するため。
   core は再検証に使う値（投稿に付けた植物の ID、投稿した人の `alias_id` など）を返し、どのページを再検証するかは web が決める
 - **ロールは JWT のクレームではなく DB（`public.users.role`）から読む。** ロールの変更をすぐに効かせるため。
@@ -57,7 +59,7 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 | 置くもの | 置かないもの |
 | --- | --- |
 | DB の読み書き、認可、集計（共存実績など） | UI、`revalidatePath`、Cookie・セッションの扱い |
-| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`、AI 判定の回数の上限の既定値は `plant-identification/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
+| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`、AI 判定の回数の上限の既定値は `plant-identification/limits.ts`、プロフィールの上限とユーザーIDの予約語は `user/limits.ts`、猫の名前の上限は `pet/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
 | 純粋な関数: 共存実績のランクと文言（`coexistence/rank.ts`）、ページングと検索語の丸め（`pagination.ts`）、ID の検証（`id.ts`）、画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant/plant-name.ts`） | 環境変数の読み取り、画像の公開 URL の組み立て |
 
 共存実績の文言を core に置くのは、**「危険と断定しない」表現を web とアプリで同じにする**ためです
@@ -143,7 +145,7 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 - **core の中は相対パスで import する。** `@/` は web の別名で、`packages/core` に移したあとは使えないため。
   Prisma の生成物も `../generated/prisma/client` のように相対パスで読む
 - Prisma の生成物からは、型に加えて `Prisma.sql`（生の SQL を組み立てる関数）と、例外のクラス（`Prisma.PrismaClientKnownRequestError`）も使ってよい。
-  植物名の正規化キーと植物の検索が生の SQL を使い、植物の追加と編集が一意インデックスの違反（P2002）を見分けるため
+  植物名の正規化キーと植物の検索が生の SQL を使い、植物の追加と編集、プロフィールの更新（ユーザーIDの重複）が一意インデックスの違反（P2002）を見分けるため
 - `result.ts` は、クライアントのコンポーネントからも読まれる（`ActionErrorCode` として）。DB を使うコードを import しない
 
 ## lint で守らせていること
@@ -255,7 +257,8 @@ export async function getPost(postId: number): Promise<Post | undefined> {
 - 認可は core の中で行うので、core のテストで確かめる（他人のものを操作したら `NOT_FOUND`、など）
 - トランザクションの中の書き込みは、`$transaction` に db とは別のモック（tx）を渡して確かめる。db に書き込みのメソッドを置かなければ、
   トランザクションの外で書いたときにテストが落ちる（例: `post/create-post.test.ts`）
-- Server Actions のテストは「ログインの確認と、core の結果の変換」だけにする（例: `src/__test__/actions/neko-action.test.ts`。書き込みは `post-action.test.ts`）
+- Server Actions のテストは「ログインの確認と、core の結果の変換」だけにする（例: `src/__test__/actions/neko-action.test.ts`。書き込みは `post-action.test.ts`。
+  外部サービスを呼ぶ順番と失敗の扱いも、ここで確かめる。退会は `src/__test__/app/settings/account/actions.test.ts`）
 - 同じドメインのテストで使う DB の行やモックの db は、`src/__test__/core/<ドメイン>/` のファイルにまとめてよい（例: `post/post-fixtures.ts`）
 - Workers のランタイムでのテスト（`@cloudflare/vitest-pool-workers` など）は、API を作るときに検討する
 

@@ -50,7 +50,8 @@ Vercel のリクエストボディ上限は **4.5MB** です。画像を Server 
 
 Server Action が受け取るパスはクライアント由来なので信用できません。
 `src/core/storage-path.ts` の `isValidOwnedImagePath()` が次を検証します
-（投稿は core の `createPost()` の中で呼ぶので、あとで作るアプリ用の API から投稿しても同じ検証を通ります）。
+（core の中で呼ぶので、あとで作るアプリ用の API から送っても同じ検証を通ります。投稿は `createPost()`、プロフィール画像は `updateProfileImage()`、
+猫の写真は `addPet()`・`updatePet()` の中で呼びます）。
 
 - `{auth_id}/` で始まる（他人のフォルダを指せない）
 - `..` を含まない（ディレクトリトラバーサル）
@@ -88,6 +89,8 @@ Vercel の 4.5MB 上限を下回る必要があります。
 ## 削除
 
 投稿削除時は `supabaseAdmin`（service role key）で Storage のオブジェクトを削除します。
+退会時も同じで、消す画像のパス（投稿・猫・プロフィール）を core の `collectAccountImages()` で行が消える前に集め、
+Auth のユーザーを消してから、3つのバケットから消します。Storage の削除に失敗しても退会は成功として扱い、失敗は通知します。
 アップロード途中の失敗については `removeUploadedImagesBestEffort()` がベストエフォートで後始末します。
 
 ## 関連ドキュメント

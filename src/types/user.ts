@@ -1,5 +1,7 @@
-export type UserRole = 'user' | 'admin' | 'moderator';
-
+/**
+ * 画面に渡すプロフィール。core の UserProfileData（src/core/user/types.ts）の画像のパスを、
+ * 公開 URL にしたもの（src/actions/user-action.ts で変える）
+ */
 export type UserProfile = {
     id: number;
     aliasId: string;
@@ -10,11 +12,3 @@ export type UserProfile = {
     isSelf?: boolean;
 };
 
-export type UserData = {
-    id: number;
-    aliasId: string;
-    authId: string;
-    name: string;
-    image: string | null;
-    role: UserRole;
-};

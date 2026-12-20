@@ -4,14 +4,26 @@ import { Pet, SexType } from "@/types/neko";
 import { UserProfile } from "@/types/user";
 import { UserPlantCollectionItem, UserStats } from "@/types/post";
 import { MAX_PET_NAME_LENGTH, MAX_USER_BIO_LENGTH, STORAGE_PATH } from "@/lib/const";
+import { listMyPets } from "@/core/pet/list-my-pets";
+import { listUserPets } from "@/core/pet/list-user-pets";
+import type { MyPetData, PetData } from "@/core/pet/types";
 import { isValidOwnedImagePath } from "@/core/storage-path";
-import { Prisma } from "@/generated/prisma/client";
-import prisma from "@/lib/prisma";
+import { getMyProfile } from "@/core/user/get-my-profile";
+import { getUserProfile as getUserProfileCore } from "@/core/user/get-user-profile";
+import { getUserStats as getUserStatsCore } from "@/core/user/get-user-stats";
+import { listUserPlantCollection } from "@/core/user/list-user-plant-collection";
+import type { UserProfileData } from "@/core/user/types";
+import { getActor } from "@/lib/core-adapter";
+import prisma, { getPrisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { pets } from "@/generated/prisma/client";
 import { revalidatePath } from "next/cache";
 import { ActionErrorCode, ActionResult } from "@/types/common";
 import { reportError } from "@/lib/report-error";
+
+// 読み取りの中身は core（src/core/user/・src/core/pet/）にある。ここでは、ログインしたユーザーを渡して core を呼び、
+// 画像のパスを公開 URL に変えて返す（doc/03-architecture/core.md）。
+// 書き込み（プロフィールの更新・猫の追加など）は、まだ Prisma を直接使っている（移行計画の 1-2d ② で core に移す）
 
 /** プロフィールURL /{aliasId} と衝突するため予約する ID (すべて小文字で保持) */
 const RESERVED_ALIAS_IDS = new Set([
@@ -19,136 +31,82 @@ const RESERVED_ALIAS_IDS = new Set([
     "privacy", "settings", "signin", "signup", "terms", "zukan",
 ]);
 
-export async function getUserProfile(aliasId: string): Promise<UserProfile | undefined> {
-    const userData = await prisma.public_users.findFirst({
-        select: {
-            id: true,
-            alias_id: true,
-            auth_id: true,
-            name: true,
-            image: true,
-            bio: true,
-        },
-        where: {
-            alias_id: aliasId,
-        },
-    });
-
-    if (!userData) {
-        return undefined;
-    }
-
-    // isSelf はサーバー内で判定し、auth_id 自体は返却しない (内部ID露出防止)
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
+/** core のプロフィール（画像は Storage の中のパス）を、画面に渡す形（画像は公開 URL）に変える */
+function toUserProfile(profile: UserProfileData): UserProfile {
     return {
-        id: userData.id,
-        aliasId: userData.alias_id,
-        name: userData.name,
-        imageSrc: userData.image ? STORAGE_PATH.USER_PROFILE + userData.image : undefined,
-        bio: userData.bio ?? undefined,
-        isSelf: user != null && user.id === userData.auth_id,
+        id: profile.id,
+        aliasId: profile.aliasId,
+        name: profile.name,
+        imageSrc: profile.imagePath ? STORAGE_PATH.USER_PROFILE + profile.imagePath : undefined,
+        bio: profile.bio,
+        isSelf: profile.isSelf,
     };
 }
 
-export async function getUserProfileByAuthId(): Promise<UserProfile | undefined> {
-    const supabase = await createClient();
-
-    const {
-        data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-        return undefined;
-    }
-
-    const userData = await prisma.public_users.findFirst({
-        where: {
-            auth_id: user.id,
-        },
-    });
-
-    // TODO public_usersのテーブルにデータがない場合は登録ページに飛ばしてもいい
-    if (!userData) {
-        return undefined;
-    }
+/** core の猫（だれに見せてもよい項目だけ）を、画面に渡す形に変える */
+function toPublicPet(pet: PetData): Pet {
     return {
-        id: userData.id,
-        aliasId: userData.alias_id,
-        name: userData.name,
-        imageSrc: userData.image ? STORAGE_PATH.USER_PROFILE + userData.image : undefined,
-        bio: userData.bio ?? undefined,
-        isSelf: true,
-    };
-}
-
-/** 自分の飼い猫一覧 (全属性)。本人以外が呼んでも他人のペットは返さない */
-export async function getUserPets(userId: number): Promise<Pet[] | undefined> {
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-        return undefined;
-    }
-
-    // sex/birthday/age を含む全属性は本人のみ取得可 (公開表示は getPublicUserPets を使う)
-    const pets = await prisma.pets.findMany({
-        where: {
-            user_id: userId,
-            users: { auth_id: user.id },
-        },
-        include: {
-            neko: true,
-        },
-        orderBy: {
-            id: "asc",
-        },
-    });
-
-    if (pets.length === 0) {
-        return undefined;
-    }
-
-    return pets.map((pet) => ({
         id: pet.id,
         name: pet.name,
-        imageSrc: pet.image ? STORAGE_PATH.USER_PET + pet.image : undefined,
+        imageSrc: pet.imagePath ? STORAGE_PATH.USER_PET + pet.imagePath : undefined,
         neko: pet.neko,
-        sex: pet.sex as SexType ?? undefined,
-        birthday: pet.birthday ?? undefined,
-        age: pet.age ?? undefined,
-    }));
+    };
+}
+
+/** core の猫（飼い主が読む項目）を、画面に渡す形に変える */
+function toMyPet(pet: MyPetData): Pet {
+    return {
+        ...toPublicPet(pet),
+        sex: pet.sex as SexType | undefined,
+        birthday: pet.birthday,
+        age: pet.age,
+    };
+}
+
+/** alias_id でプロフィールを取得する。isSelf はサーバー側で判定し、auth_id 自体は返さない (内部IDの露出を防ぐ) */
+export async function getUserProfile(aliasId: string): Promise<UserProfile | undefined> {
+    const actor = await getActor();
+    const profile = await getUserProfileCore(getPrisma(), actor, { aliasId });
+
+    return profile ? toUserProfile(profile) : undefined;
+}
+
+/** ログインしたユーザーのプロフィール。未ログイン、または public.users の行が無ければ undefined */
+export async function getUserProfileByAuthId(): Promise<UserProfile | undefined> {
+    const actor = await getActor();
+
+    if (!actor) {
+        return undefined;
+    }
+
+    // TODO public_usersのテーブルにデータがない場合は登録ページに飛ばしてもいい
+    const profile = await getMyProfile(getPrisma(), actor);
+
+    return profile ? toUserProfile(profile) : undefined;
+}
+
+/** 自分の飼い猫の一覧 (性別・誕生日・年齢を含む)。未ログインなら空。他人の猫は返さない */
+export async function getMyPets(): Promise<Pet[]> {
+    const actor = await getActor();
+
+    if (!actor) {
+        return [];
+    }
+
+    const pets = await listMyPets(getPrisma(), actor);
+
+    return pets.map(toMyPet);
 }
 
 /**
- * 公開プロフィール用の飼い猫一覧。
+ * 公開プロフィール用の飼い猫一覧。猫がいなければ undefined。
  * 表示に必要な項目のみ返す (sex/birthday/age は返さない。
- * Next.jsは未表示フィールドもクライアントへシリアライズするため、ここで絞る)。
+ * Next.jsは未表示フィールドもクライアントへシリアライズするため、core で絞る)。
  */
 export async function getPublicUserPets(userId: number): Promise<Pet[] | undefined> {
-    const pets = await prisma.pets.findMany({
-        where: {
-            user_id: userId,
-        },
-        include: {
-            neko: true,
-        },
-        orderBy: {
-            id: "asc",
-        },
-    });
+    const pets = await listUserPets(getPrisma(), { userId });
 
-    if (pets.length === 0) {
-        return undefined;
-    }
-
-    return pets.map((pet) => ({
-        id: pet.id,
-        name: pet.name,
-        imageSrc: pet.image ? STORAGE_PATH.USER_PET + pet.image : undefined,
-        neko: pet.neko,
-    }));
+    return pets.length > 0 ? pets.map(toPublicPet) : undefined;
 }
 
 export async function updateUser(name: string, aliasId: string, bio?: string) {
@@ -460,81 +418,19 @@ export async function deletePet(petId: number) {
 
 /** 投稿から自動集計した「一緒に暮らしている植物」コレクションを取得する */
 export async function getUserPlantCollection(userId: number): Promise<UserPlantCollectionItem[]> {
-    const grouped = await prisma.$queryRaw<{ plant_id: number, post_count: bigint, cat_count: bigint, latest: Date }[]>(Prisma.sql`
-        SELECT ppl.plant_id,
-               COUNT(DISTINCT ppl.post_id) AS post_count,
-               COUNT(DISTINCT ppe.pet_id) AS cat_count,
-               MAX(po.created_at) AS latest
-        FROM post_plants ppl
-        JOIN posts po ON po.id = ppl.post_id
-        LEFT JOIN post_pets ppe ON ppe.post_id = ppl.post_id
-        WHERE po.user_id = ${userId}
-        GROUP BY ppl.plant_id
-        ORDER BY latest DESC
-    `);
+    const items = await listUserPlantCollection(getPrisma(), { userId });
 
-    if (grouped.length === 0) {
-        return [];
-    }
-
-    const plantIds = grouped.map((group) => Number(group.plant_id));
-
-    // 各植物の最新投稿画像 (このユーザーの投稿のみ) を取得
-    const plants = await prisma.plants.findMany({
-        where: {
-            id: { in: plantIds },
-        },
-        include: {
-            post_plants: {
-                where: { posts: { user_id: userId } },
-                orderBy: { posts: { created_at: "desc" } },
-                take: 1,
-                include: {
-                    posts: {
-                        include: {
-                            post_images: {
-                                orderBy: { order: "asc" },
-                                take: 1,
-                            },
-                        },
-                    },
-                },
-            },
-        },
-    });
-
-    const plantsMap = new Map(plants.map((plant) => [plant.id, plant]));
-
-    return grouped.map((group) => {
-        const plant = plantsMap.get(Number(group.plant_id));
-        const latestImage = plant?.post_plants?.[0]?.posts?.post_images?.[0]?.image_url;
-
-        return {
-            plantId: Number(group.plant_id),
-            plantName: plant?.name ?? "",
-            mainImageUrl: latestImage ? STORAGE_PATH.POST + latestImage : undefined,
-            postCount: Number(group.post_count),
-            catCount: Number(group.cat_count),
-            latestPostAt: group.latest ?? new Date(0),
-        };
-    });
+    return items.map((item) => ({
+        plantId: item.plantId,
+        plantName: item.plantName,
+        mainImageUrl: item.mainImagePath ? STORAGE_PATH.POST + item.mainImagePath : undefined,
+        postCount: item.postCount,
+        catCount: item.catCount,
+        latestPostAt: item.latestPostAt,
+    }));
 }
 
 /** プロフィールに表示する集計 (投稿数・猫数・植物数) を取得する */
 export async function getUserStats(userId: number): Promise<UserStats> {
-    const [postCount, petCount, plantRows] = await Promise.all([
-        prisma.posts.count({
-            where: { user_id: userId },
-        }),
-        prisma.pets.count({
-            where: { user_id: userId },
-        }),
-        prisma.post_plants.findMany({
-            where: { posts: { user_id: userId } },
-            distinct: ["plant_id"],
-            select: { plant_id: true },
-        }),
-    ]);
-
-    return { postCount, petCount, plantCount: plantRows.length };
+    return getUserStatsCore(getPrisma(), { userId });
 }

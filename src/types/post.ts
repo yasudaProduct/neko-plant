@@ -4,6 +4,7 @@ import { NekoSpecies } from "./neko";
 // core が返す型（中身は src/core/）。web の import は今のまま使えるように再 export する
 export type { PlantCoexistence } from "@/core/coexistence/count-coexistence";
 export type { SiteStats } from "@/core/post/get-site-stats";
+export type { UserStats } from "@/core/user/types";
 export type { PostPlant };
 
 export type PostUser = {
@@ -36,7 +37,10 @@ export type Post = {
     isMine: boolean;
 };
 
-/** 投稿から自動集計されるユーザーの植物コレクション */
+/**
+ * 投稿から自動集計されるユーザーの植物コレクション。core の UserPlantCollectionItemData（src/core/user/types.ts）の
+ * 写真のパスを、公開 URL にしたもの（src/actions/user-action.ts で変える）
+ */
 export type UserPlantCollectionItem = {
     plantId: number;
     plantName: string;
@@ -46,9 +50,3 @@ export type UserPlantCollectionItem = {
     latestPostAt: Date;
 };
 
-/** ユーザープロフィールの集計 */
-export type UserStats = {
-    postCount: number;
-    petCount: number;
-    plantCount: number;
-};

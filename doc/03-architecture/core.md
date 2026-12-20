@@ -6,7 +6,8 @@ API のフレームワークを後から選べるように、core は Next.js �
 
 > **移行中です。** Server Actions の中身を、ドメインごとに core へ移しています（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)）。
 > 今 core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計、
-> 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）、AI 判定（回数の上限・判定の記録・既存の植物との突き合わせ）です。
+> 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）、AI 判定（回数の上限・判定の記録・既存の植物との突き合わせ）、
+> ユーザーと猫の読み取り（プロフィール・プロフィールの集計・植物コレクション・猫の一覧）です。
 > まだ移していない Server Actions は、今までどおり Prisma を直接使っています。
 
 ## 全体の形
@@ -45,7 +46,8 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
   （例: `post/delete-post.ts` の `imagePaths`。web は service_role のクライアントで Storage から消す）
 - **`revalidatePath` とエラーの通知（`reportError`）は呼び出し側で行う。** どちらも Next.js（`after()`）や Workers（`waitUntil`）に依存するため。
   core は再検証に使う値（投稿に付けた植物の ID、投稿した人の `alias_id` など）を返し、どのページを再検証するかは web が決める
-- **ロールは JWT のクレームではなく DB（`public.users.role`）から読む。** 今の `getUserData()` と同じ。ロールの変更をすぐに効かせるため
+- **ロールは JWT のクレームではなく DB（`public.users.role`）から読む。** ロールの変更をすぐに効かせるため。
+  core の中でも web のページ（管理画面と植物の編集）でも、`findMe()` の `isAdmin` で確かめる
 - **画像は Storage の中のパスで返す。** 公開 URL にするのは呼び出し側。公開 URL の元になる Supabase の URL は環境変数にあり、
   アプリ向けの縮小画像の URL の形も API v1 で決めるため（[api-plan.md §4](../05-backlog/api-plan.md#4-画像)）。
   web は Server Action で公開 URL にする（例: `post-action.ts` の `toPost()`）
@@ -85,6 +87,9 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 - 呼び出し側が署名を検証してから作る。web では `getActor()` が `supabase.auth.getUser()` から作る（`getSession()` は署名を検証しないので使わない）
 - ロールは `Actor` に入れない。core が DB から読む。ログインしたユーザーの `public.users` の行（ID・`alias_id`・管理者か）は、
   `findMe()`（`src/core/user/find-me.ts`）で引く
+- web のページで管理者かどうかを確かめるとき（管理画面、植物の編集）も、`getActor()` のあとに `findMe()` を呼ぶ。
+  未ログインと管理者でないときで、リダイレクト先を分けられるようにするため。
+  `findMe()` は管理者かどうかを返すので、`"use server"` のファイルから export しない（クライアントから直接呼べるエンドポイントになるため）
 - ログインが要らない読み取り（投稿の一覧など）は `Actor | null` を受け取る。ログインしていれば、いいね済みか・自分の投稿かの判定に使う
 
 ### 戻り値（`src/core/result.ts`）
@@ -230,6 +235,7 @@ export async function getNekoSpecies(): Promise<NekoSpecies[]> {
 ```
 
 ログインしていれば使う読み取りは、`getActor()` の結果（未ログインなら `null`）をそのまま渡します。画像のパスは、ここで公開 URL にします。
+自分のものだけを読む読み取り（自分の猫の一覧の `getMyPets` など）は、未ログインなら core を呼ばずに空を返します。
 
 ```ts
 // src/actions/post-action.ts

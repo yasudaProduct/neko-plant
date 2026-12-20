@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getUserPets, getUserProfileByAuthId } from "@/actions/user-action";
+import { getMyPets, getUserProfileByAuthId } from "@/actions/user-action";
 import { getNekoSpecies } from "@/actions/neko-action";
 import PostFlow from "./PostFlow";
 
@@ -26,7 +26,7 @@ export default async function NewPostPage() {
   }
 
   const [pets, nekoSpecies] = await Promise.all([
-    getUserPets(profile.id).then((result) => result ?? []),
+    getMyPets(),
     getNekoSpecies(),
   ]);
 

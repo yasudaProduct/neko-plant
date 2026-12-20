@@ -20,7 +20,7 @@
 | 層 | 場所 | 内容 |
 | --- | --- | --- |
 | 1. ミドルウェア | `src/lib/supabase/middleware.ts` | `/admin` 配下で `users.role !== 'admin'` なら `/` へリダイレクト |
-| 2. Server Action | `src/app/admin/actions.ts` | `getUserData()` で再度 `role` を確認し、違えば例外 |
+| 2. Server Action | `src/app/admin/actions.ts` | `getActor()` と core の `findMe()` で再度 `role` を確認し、違えば例外（管理画面のレイアウトとページも、同じ方法で確かめてからデータを読む） |
 
 ミドルウェアだけでは Server Action の直接呼び出しを防げないため、
 **Action 側でも必ず権限を確認**してください。
@@ -87,4 +87,4 @@ UPDATE public.users SET role = 'admin' WHERE alias_id = '<対象のalias_id>';
 ## 関連ドキュメント
 
 - [../03-architecture/auth.md](../03-architecture/auth.md) — ルート保護
-- [../03-architecture/security.md](../03-architecture/security.md) — `getUserData()` を Server Action にしない理由
+- [../03-architecture/security.md](../03-architecture/security.md) — 管理者かどうかを返す `findMe()` を Server Action にしない理由

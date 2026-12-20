@@ -1,7 +1,8 @@
 import { getPlant } from "@/actions/plant-action";
-import { getUserData } from "@/lib/user-data";
+import { findMe } from "@/core/user/find-me";
+import { getActor } from "@/lib/core-adapter";
+import { getPrisma } from "@/lib/prisma";
 import { Card, CardHeader } from "@/components/ui/card";
-import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import PlantEditForm from "./PlantEditForm";
 import Image from "next/image";
@@ -12,17 +13,14 @@ export default async function EditPlant({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const actor = await getActor();
+  if (!actor) {
     redirect("/");
   }
 
   // 植物カタログの編集は管理者のみ
-  const userData = await getUserData(user.id);
-  if (!userData || userData.role !== "admin") {
+  const me = await findMe(getPrisma(), actor);
+  if (!me?.isAdmin) {
     redirect("/");
   }
 

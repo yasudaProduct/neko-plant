@@ -3,10 +3,11 @@ import Link from "next/link";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BookHeart, Camera, ChevronRight, Pencil, PawPrint, TriangleAlert } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
 import { getPlant, getPlants } from "@/actions/plant-action";
 import { getPostsByPlant } from "@/actions/post-action";
-import { getUserData } from "@/lib/user-data";
+import { findMe } from "@/core/user/find-me";
+import { getActor } from "@/lib/core-adapter";
+import { getPrisma } from "@/lib/prisma";
 import { getCoexistenceMessage, getCoexistenceRank } from "@/core/coexistence/rank";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import { Button } from "@/components/ui/button";
@@ -59,14 +60,12 @@ export default async function PlantPage({
     return notFound();
   }
 
-  const supabase = await createClient();
-
-  const [plant, { posts, totalCount }, topPlants, { data: { user } }] = await Promise.all([
+  const [plant, { posts, totalCount }, topPlants, actor] = await Promise.all([
     getPlant(plantId),
     getPostsByPlant(plantId, 1, 12),
     // 「実績の多い植物とのくらべ」なので、実績のない植物 (catCount: 0) は混ぜない
     getPlants("cats", 1, 5, "proven"),
-    supabase.auth.getUser(),
+    getActor(),
   ]);
 
   if (!plant) {
@@ -74,7 +73,7 @@ export default async function PlantPage({
   }
 
   // 植物カタログの編集導線は管理者のみに表示 (認可はサーバーアクション側でも実施)
-  const isAdmin = user != null && (await getUserData(user.id))?.role === "admin";
+  const isAdmin = (await findMe(getPrisma(), actor))?.isAdmin === true;
 
   const rank = getCoexistenceRank(plant.catCount);
 

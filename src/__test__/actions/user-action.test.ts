@@ -1,51 +1,90 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+    getMyPets,
+    getPublicUserPets,
     getUserPlantCollection,
     getUserProfile,
+    getUserProfileByAuthId,
     getUserStats,
     updateUser,
     updateUserImage,
     updatePet,
 } from '@/actions/user-action';
+import type { Db } from '@/core/db';
+import { listMyPets } from '@/core/pet/list-my-pets';
+import { listUserPets } from '@/core/pet/list-user-pets';
+import { getMyProfile } from '@/core/user/get-my-profile';
+import { getUserProfile as getUserProfileCore } from '@/core/user/get-user-profile';
+import { getUserStats as getUserStatsCore } from '@/core/user/get-user-stats';
+import { listUserPlantCollection } from '@/core/user/list-user-plant-collection';
+import { STORAGE_PATH } from '@/lib/const';
+import { getActor } from '@/lib/core-adapter';
 import { ActionErrorCode } from '@/types/common';
 import { createClient } from '@/lib/supabase/server';
-import prisma from '@/lib/prisma';
+import prisma, { getPrisma } from '@/lib/prisma';
 import { SupabaseClient } from '@supabase/supabase-js';
 
-// Prismaのモック
+// 読み取りの中身（DB の読み方・本人かの判定）は core のテスト（src/__test__/core/user/・src/__test__/core/pet/）で確かめる。
+// ここでは、読み取りについては、ログインしたユーザーと入力を core に渡すことと、画像のパスを公開 URL にすることだけを見る。
+// 書き込み（updateUser など）は、まだ Prisma を直接使っているので、Prisma をモックして確かめる（移行計画の 1-2d ② で core に移す）
+
+// Prismaのモック (書き込み用の default export と、core に渡す db を返す getPrisma)
 vi.mock('@/lib/prisma', () => {
     const prisma = {
         public_users: {
             findFirst: vi.fn(),
             update: vi.fn(),
         },
-        plants: {
-            findMany: vi.fn(),
-        },
-        posts: {
-            count: vi.fn(),
-        },
         pets: {
-            count: vi.fn(),
             findUnique: vi.fn(),
             update: vi.fn(),
         },
-        post_plants: {
-            findMany: vi.fn(),
-        },
-        $queryRaw: vi.fn(),
     };
-    return { default: prisma };
+    return { default: prisma, getPrisma: vi.fn() };
 });
+
+// getActor だけを差し替える
+vi.mock('@/lib/core-adapter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/core-adapter')>()),
+    getActor: vi.fn(),
+}));
 
 vi.mock('@/lib/supabase/server', () => ({
     createClient: vi.fn(),
 }));
 
+vi.mock('@/core/user/get-user-profile', () => ({
+    getUserProfile: vi.fn(),
+}));
+
+vi.mock('@/core/user/get-my-profile', () => ({
+    getMyProfile: vi.fn(),
+}));
+
+vi.mock('@/core/user/get-user-stats', () => ({
+    getUserStats: vi.fn(),
+}));
+
+vi.mock('@/core/user/list-user-plant-collection', () => ({
+    listUserPlantCollection: vi.fn(),
+}));
+
+vi.mock('@/core/pet/list-my-pets', () => ({
+    listMyPets: vi.fn(),
+}));
+
+vi.mock('@/core/pet/list-user-pets', () => ({
+    listUserPets: vi.fn(),
+}));
+
 vi.mock('next/cache', () => ({
     revalidatePath: vi.fn(),
 }));
+
+/** core に渡す db。中身は core のテストで確かめるので、ここでは getPrisma() の db がそのまま渡ることだけを見る */
+const db = {} as Db;
+const actor = { authId: 'test-auth-id' };
 
 const mockUser = { id: 'test-auth-id' };
 const mockPublicUser = {
@@ -70,94 +109,174 @@ function mockSupabase(user: { id: string } | null) {
 describe('User Actions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(getPrisma).mockReturnValue(db);
+        vi.mocked(getActor).mockResolvedValue(actor);
     });
 
-    describe('getUserProfile', () => {
-        it('aliasIdでプロフィールを取得する (auth_idは返さない)', async () => {
-            mockSupabase(null);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+    describe('読み取り', () => {
+        /** core が返すプロフィール (画像は Storage の中のパス) */
+        const profileData = {
+            id: 1,
+            aliasId: 'testuser',
+            name: 'テストユーザー',
+            imagePath: 'test-auth-id/profile_1.jpg',
+            bio: '猫と植物が好きです',
+            isSelf: true,
+        };
+        const neko = { id: 1, name: '雑種' };
 
-            const profile = await getUserProfile('testuser');
+        describe('getUserProfile', () => {
+            it('ログインしたユーザーと aliasId を core に渡し、画像のパスを公開 URL にして返す', async () => {
+                vi.mocked(getUserProfileCore).mockResolvedValue(profileData);
 
-            expect(profile).toBeDefined();
-            expect(profile?.aliasId).toBe('testuser');
-            expect(profile?.name).toBe('テストユーザー');
-            expect(profile?.isSelf).toBe(false);
-            expect(profile).not.toHaveProperty('authId');
+                const profile = await getUserProfile('testuser');
+
+                expect(getUserProfileCore).toHaveBeenCalledWith(db, actor, { aliasId: 'testuser' });
+                expect(profile).toEqual({
+                    id: 1,
+                    aliasId: 'testuser',
+                    name: 'テストユーザー',
+                    imageSrc: STORAGE_PATH.USER_PROFILE + 'test-auth-id/profile_1.jpg',
+                    bio: '猫と植物が好きです',
+                    isSelf: true,
+                });
+                expect(profile).not.toHaveProperty('imagePath');
+            });
+
+            it('未ログインなら actor を null で渡す。画像のパスが無ければ画像の URL も undefined', async () => {
+                vi.mocked(getActor).mockResolvedValue(null);
+                vi.mocked(getUserProfileCore).mockResolvedValue({ ...profileData, imagePath: undefined, isSelf: false });
+
+                const profile = await getUserProfile('testuser');
+
+                expect(getUserProfileCore).toHaveBeenCalledWith(db, null, { aliasId: 'testuser' });
+                expect(profile?.imageSrc).toBeUndefined();
+                expect(profile?.isSelf).toBe(false);
+            });
+
+            it('存在しない場合はundefined', async () => {
+                vi.mocked(getUserProfileCore).mockResolvedValue(null);
+
+                await expect(getUserProfile('unknown')).resolves.toBeUndefined();
+            });
         });
 
-        it('本人が閲覧した場合はisSelf=true', async () => {
-            mockSupabase(mockUser);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(mockPublicUser as any);
+        describe('getUserProfileByAuthId', () => {
+            it('ログインしていれば自分のプロフィールを core から読み、画像のパスを公開 URL にして返す', async () => {
+                vi.mocked(getMyProfile).mockResolvedValue(profileData);
 
-            const profile = await getUserProfile('testuser');
+                const profile = await getUserProfileByAuthId();
 
-            expect(profile?.isSelf).toBe(true);
+                expect(getMyProfile).toHaveBeenCalledWith(db, actor);
+                expect(profile).toMatchObject({
+                    id: 1,
+                    aliasId: 'testuser',
+                    imageSrc: STORAGE_PATH.USER_PROFILE + 'test-auth-id/profile_1.jpg',
+                    isSelf: true,
+                });
+            });
+
+            it('未ログインなら core を呼ばずに undefined', async () => {
+                vi.mocked(getActor).mockResolvedValue(null);
+
+                await expect(getUserProfileByAuthId()).resolves.toBeUndefined();
+                expect(getMyProfile).not.toHaveBeenCalled();
+            });
+
+            it('public.users の行が無ければ undefined', async () => {
+                vi.mocked(getMyProfile).mockResolvedValue(null);
+
+                await expect(getUserProfileByAuthId()).resolves.toBeUndefined();
+            });
         });
 
-        it('存在しない場合はundefined', async () => {
-            mockSupabase(null);
-            vi.mocked(prisma.public_users.findFirst).mockResolvedValue(null);
+        describe('getMyPets', () => {
+            it('ログインしたユーザーを core に渡し、性別・誕生日・年齢も含めて返す (写真は公開 URL)', async () => {
+                const birthday = new Date('2020-05-01T00:00:00Z');
+                vi.mocked(listMyPets).mockResolvedValue([
+                    { id: 3, name: 'ミケ', imagePath: 'test-auth-id/pet_a.jpg', neko, sex: 'female', birthday, age: 6 },
+                    { id: 4, name: 'クロ', neko },
+                ]);
 
-            const profile = await getUserProfile('unknown');
+                const pets = await getMyPets();
 
-            expect(profile).toBeUndefined();
-        });
-    });
+                expect(listMyPets).toHaveBeenCalledWith(db, actor);
+                expect(pets).toEqual([
+                    {
+                        id: 3,
+                        name: 'ミケ',
+                        imageSrc: STORAGE_PATH.USER_PET + 'test-auth-id/pet_a.jpg',
+                        neko,
+                        sex: 'female',
+                        birthday,
+                        age: 6,
+                    },
+                    { id: 4, name: 'クロ', imageSrc: undefined, neko, sex: undefined, birthday: undefined, age: undefined },
+                ]);
+            });
 
-    describe('getUserPlantCollection', () => {
-        it('投稿から植物コレクションを集計する', async () => {
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([
-                {
-                    plant_id: 5,
-                    post_count: BigInt(3),
-                    cat_count: BigInt(2),
-                    latest: new Date('2026-07-01'),
-                },
-            ] as any);
-            vi.mocked(prisma.plants.findMany).mockResolvedValue([
-                {
-                    id: 5,
-                    name: 'パキラ',
-                    post_plants: [
-                        { posts: { post_images: [{ image_url: 'auth/1/1_a.png' }] } },
-                    ],
-                },
-            ] as any);
+            it('未ログインなら core を呼ばずに空', async () => {
+                vi.mocked(getActor).mockResolvedValue(null);
 
-            const collection = await getUserPlantCollection(1);
-
-            expect(collection).toHaveLength(1);
-            expect(collection[0].plantId).toBe(5);
-            expect(collection[0].plantName).toBe('パキラ');
-            expect(collection[0].postCount).toBe(3);
-            expect(collection[0].catCount).toBe(2);
-            expect(collection[0].mainImageUrl).toContain('/storage/v1/object/public/posts/auth/1/1_a.png');
+                await expect(getMyPets()).resolves.toEqual([]);
+                expect(listMyPets).not.toHaveBeenCalled();
+            });
         });
 
-        it('投稿がない場合は空配列', async () => {
-            vi.mocked(prisma.$queryRaw).mockResolvedValue([] as any);
+        describe('getPublicUserPets', () => {
+            it('ユーザーの ID を core に渡し、名前・写真・猫種だけを返す (写真は公開 URL)', async () => {
+                vi.mocked(listUserPets).mockResolvedValue([
+                    { id: 3, name: 'ミケ', imagePath: 'test-auth-id/pet_a.jpg', neko },
+                ]);
 
-            const collection = await getUserPlantCollection(1);
+                const pets = await getPublicUserPets(1);
 
-            expect(collection).toEqual([]);
-            expect(prisma.plants.findMany).not.toHaveBeenCalled();
+                expect(listUserPets).toHaveBeenCalledWith(db, { userId: 1 });
+                expect(pets).toEqual([
+                    { id: 3, name: 'ミケ', imageSrc: STORAGE_PATH.USER_PET + 'test-auth-id/pet_a.jpg', neko },
+                ]);
+                // 性別・誕生日・年齢は、値が無くてもキーごと入れない (ブラウザに送らない)
+                expect(Object.keys(pets![0]).sort()).toEqual(['id', 'imageSrc', 'name', 'neko']);
+            });
+
+            it('猫がいなければ undefined', async () => {
+                vi.mocked(listUserPets).mockResolvedValue([]);
+
+                await expect(getPublicUserPets(1)).resolves.toBeUndefined();
+            });
         });
-    });
 
-    describe('getUserStats', () => {
-        it('投稿数・猫数・植物数を返す', async () => {
-            vi.mocked(prisma.posts.count).mockResolvedValue(4);
-            vi.mocked(prisma.pets.count).mockResolvedValue(2);
-            vi.mocked(prisma.post_plants.findMany).mockResolvedValue([
-                { plant_id: 5 },
-                { plant_id: 6 },
-                { plant_id: 7 },
-            ] as any);
+        describe('getUserPlantCollection', () => {
+            it('ユーザーの ID を core に渡し、写真のパスを公開 URL にして返す', async () => {
+                const latestPostAt = new Date('2026-07-01');
+                vi.mocked(listUserPlantCollection).mockResolvedValue([
+                    { plantId: 5, plantName: 'パキラ', mainImagePath: 'auth/1/1_a.png', postCount: 3, catCount: 2, latestPostAt },
+                    { plantId: 8, plantName: 'モンステラ', postCount: 1, catCount: 0, latestPostAt },
+                ]);
 
-            const stats = await getUserStats(1);
+                const collection = await getUserPlantCollection(1);
 
-            expect(stats).toEqual({ postCount: 4, petCount: 2, plantCount: 3 });
+                expect(listUserPlantCollection).toHaveBeenCalledWith(db, { userId: 1 });
+                expect(collection).toEqual([
+                    { plantId: 5, plantName: 'パキラ', mainImageUrl: STORAGE_PATH.POST + 'auth/1/1_a.png', postCount: 3, catCount: 2, latestPostAt },
+                    { plantId: 8, plantName: 'モンステラ', mainImageUrl: undefined, postCount: 1, catCount: 0, latestPostAt },
+                ]);
+            });
+
+            it('投稿がない場合は空配列', async () => {
+                vi.mocked(listUserPlantCollection).mockResolvedValue([]);
+
+                await expect(getUserPlantCollection(1)).resolves.toEqual([]);
+            });
+        });
+
+        describe('getUserStats', () => {
+            it('ユーザーの ID を core に渡し、集計をそのまま返す', async () => {
+                vi.mocked(getUserStatsCore).mockResolvedValue({ postCount: 4, petCount: 2, plantCount: 3 });
+
+                await expect(getUserStats(1)).resolves.toEqual({ postCount: 4, petCount: 2, plantCount: 3 });
+                expect(getUserStatsCore).toHaveBeenCalledWith(db, { userId: 1 });
+            });
         });
     });
 

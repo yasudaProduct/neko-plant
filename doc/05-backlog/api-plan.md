@@ -173,7 +173,7 @@ Sign in with Apple は web とアプリの両方に追加します（[mobile-app
 | `POST /v1/plant-identifications` | `identifyPlantFromImage` | 必須 |
 | `GET /v1/users/{aliasId}`（投稿・猫・植物コレクション・集計を含む） | `getUserProfile`、`getPostsByUser`、`getPublicUserPets`、`getUserPlantCollection`、`getUserStats` | 任意 |
 | `GET` / `PATCH /v1/me`、`PUT /v1/me/image`、`DELETE /v1/me`（退会） | `getUserProfileByAuthId`、`updateUser`、`updateUserImage`、`deleteUser` | 必須 |
-| `GET` / `POST /v1/me/pets`、`PATCH` / `DELETE /v1/me/pets/{id}` | `getUserPets`、`addPet`、`updatePet`、`deletePet` | 必須 |
+| `GET` / `POST /v1/me/pets`、`PATCH` / `DELETE /v1/me/pets/{id}` | `getMyPets`、`addPet`、`updatePet`、`deletePet` | 必須 |
 | `GET /v1/neko`（猫種） | `getNekoSpecies` | 不要 |
 | 通報・ブロック・規約への同意 | 全体の順番の 4 で作る | 必須 |
 

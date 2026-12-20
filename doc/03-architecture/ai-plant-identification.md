@@ -30,23 +30,30 @@ AI が使えなくても投稿フロー自体は止まりません。
 
 ## 処理の流れ
 
-```
-1. 認証チェック（getUser → users.id を引く）
-2. レート制限チェック（plant_identification_logs を数える）
-3. 画像バリデーション（JPEG/PNG、5MB以下）
-4. プロバイダー設定を取得（未設定なら空候補で返す）
-5. ★ 実行ログを1件記録する（API呼び出しの「直前」）
-6. 画像を base64 data URL 化して Chat Completions へ
-7. レスポンスJSONをパースして候補を正規化
-8. 既存 plants テーブルと名寄せして matchedPlant を付ける
-```
+Server Action は `src/actions/plant-identification-action.ts` の `identifyPlantFromImage` です。
+DB を読み書きする処理（2・5・8）は core（`src/core/plant-identification/`）にあり、
+AI の API の呼び出しとその前後（画像の確認、応答の JSON の読み取り）は Server Action に残しています
+（core は外部サービスを呼ばないため。[core.md](./core.md#core-に置くもの置かないもの)）。
+
+| # | 処理 | 場所 |
+| --- | --- | --- |
+| 1 | 認証チェック（`getActor()`。中で `getUser()`） | web |
+| 2 | レート制限チェック（`plant_identification_logs` を数える） | core: `checkPlantIdentificationLimit` |
+| 3 | 画像バリデーション（JPEG/PNG、5MB以下） | web |
+| 4 | プロバイダー設定を取得（未設定なら空候補で返す） | web |
+| 5 | ★ 実行ログを1件記録する（API呼び出しの「直前」） | core: `recordPlantIdentification` |
+| 6 | 画像を base64 data URL 化して Chat Completions へ | web |
+| 7 | レスポンスJSONをパースして候補の配列を取り出す | web |
+| 8 | 候補を正規化し、既存 plants テーブルと名寄せして `matchedPlant` を付ける | core: `matchIdentifiedPlants` |
 
 **ログの記録が API 呼び出しの直前**なのは意図的です。API が失敗した場合も1回として数えることで、
 エラー時の連打によるコスト濫用を防ぎます。
+画像が正しくないときと、AI が設定されていないときは記録しません（回数に数えない）。
 
 ## レート制限
 
-ユーザー単位で `plant_identification_logs` の件数を数えて判定します（`src/lib/const.ts`）。
+ユーザー単位で、直近1分と直近24時間の `plant_identification_logs` の件数を数えて判定します
+（core の `checkPlantIdentificationLimit`）。既定値は `src/core/plant-identification/limits.ts` にあります。
 
 | 制限 | 既定値 | 目的 |
 | --- | --- | --- |
@@ -56,6 +63,8 @@ AI が使えなくても投稿フロー自体は止まりません。
 写真ごとに判定するため、**1投稿で最大 `MAX_POST_IMAGES`（3回）消費**します。
 
 同名の環境変数で上書きできます（正の整数のみ有効。E2E で緩めるための仕組み）。
+core は環境変数を読まないので、環境変数を読んで上限を決めるのは Server Action です（不正な値なら既定値を使う）。
+core は上限を引数で受け取り、正の整数でなければ（0・小数など。上限が効かなくなる値）エラーを投げます。
 
 ## 画像の制約
 
@@ -77,6 +86,15 @@ AI が使えなくても投稿フロー自体は止まりません。
 3. 最初の `[` 〜 最後の `]` を切り出して再試行
 
 **キー名の揺れ**: 現行形式は `{"plants":[...]}`。旧形式 `{"candidates":[...]}` と裸の配列も受け付けます。
+どれにも当たらなければ候補は0件です。
+
+ここまでが Server Action です。取り出した候補の配列を、core の `matchIdentifiedPlants` が次のように整えます。
+
+- **形のおかしい候補は捨てます。** オブジェクトでないもの、`name` が文字列でないものです（判定全体は失敗にしない）
+- 名前を正規化し（[data-model.md](./data-model.md#植物名の正規化と一意制約) の植物名の正規化と同じ）、正規化して空になる名前は捨てます
+- `confidence` は数のときだけ 0〜1 に丸めて使います。数でなければ（文字列・`NaN` など）付けません
+- 同じ植物が複数写っていても、タグとしては1つなので、**正規化キーで重複を除きます**（先勝ち。大文字小文字だけが違う名前も1つにまとまる）
+- 先頭から最大5件（`MAX_IDENTIFIED_PLANTS`）に絞ってから、既存の植物を正規化キーで引いて `matchedPlant` を付けます
 
 ## プロンプト
 

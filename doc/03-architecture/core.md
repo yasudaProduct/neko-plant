@@ -6,7 +6,7 @@ API のフレームワークを後から選べるように、core は Next.js �
 
 > **移行中です。** Server Actions の中身を、ドメインごとに core へ移しています（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)）。
 > 今 core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計、
-> 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）です。
+> 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）、AI 判定（回数の上限・判定の記録・既存の植物との突き合わせ）です。
 > まだ移していない Server Actions は、今までどおり Prisma を直接使っています。
 
 ## 全体の形
@@ -55,14 +55,18 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 | 置くもの | 置かないもの |
 | --- | --- |
 | DB の読み書き、認可、集計（共存実績など） | UI、`revalidatePath`、Cookie・セッションの扱い |
-| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
+| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`、AI 判定の回数の上限の既定値は `plant-identification/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
 | 純粋な関数: 共存実績のランクと文言（`coexistence/rank.ts`）、ページングと検索語の丸め（`pagination.ts`）、ID の検証（`id.ts`）、画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant/plant-name.ts`） | 環境変数の読み取り、画像の公開 URL の組み立て |
 
 共存実績の文言を core に置くのは、**「危険と断定しない」表現を web とアプリで同じにする**ためです
 （[service-description.md](../01-product/service-description.md) §5）。
 
-AI 判定（今の `identifyPlantFromImage`）は、レート制限（DB）と、判定結果と既存の植物との突き合わせ（DB）を core に置き、
-AI の API の呼び出しは呼び出し側に置きます。
+AI 判定（Server Action は `identifyPlantFromImage`）は、DB を使う処理だけを core（`plant-identification/`）に置いています。
+回数の上限の確認（`checkPlantIdentificationLimit`）、判定の記録（`recordPlantIdentification`）、
+AI が挙げた候補の整形と既存の植物との突き合わせ（`matchIdentifiedPlants`）です。
+AI の API の呼び出し、画像の確認、応答の JSON の読み取りは呼び出し側に置きます。
+回数の上限の値も呼び出し側が決めて渡します（web は同名の環境変数で上書きできる。core は環境変数を読まないため）。
+流れは [ai-plant-identification.md](./ai-plant-identification.md#処理の流れ) を見てください。
 
 ## 型
 

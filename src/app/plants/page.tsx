@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Metadata } from "next";
 import { BookHeart, Plus } from "lucide-react";
-import { searchPlants, PlantFilter, PlantSortBy } from "@/actions/plant-action";
+import { searchPlants } from "@/actions/plant-action";
+import type { PlantFilter, PlantSortBy } from "@/types/plant";
 import { searchPosts } from "@/actions/post-action";
 import { getNekoSpecies } from "@/actions/neko-action";
 import { Button } from "@/components/ui/button";

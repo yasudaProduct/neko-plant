@@ -8,8 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
 import { searchPlantName } from "@/actions/plant-action";
 import type { PlantIdentificationCandidate } from "@/actions/plant-identification-action";
-import { MAX_PLANT_NAME_LENGTH } from "@/lib/const";
-import { normalizePlantName, plantNameKey } from "@/lib/plant-name";
+import { MAX_PLANT_NAME_LENGTH } from "@/core/plant/limits";
+import { normalizePlantName, plantNameKey } from "@/core/plant/plant-name";
 
 export type SelectedPlant =
   | { mode: "existing"; id: number; name: string }

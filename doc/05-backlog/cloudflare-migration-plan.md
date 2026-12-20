@@ -413,7 +413,7 @@ Workers 用の経路は Phase 2-3 で足します。
 | --- | --- |
 | 1-2a | 土台: `src/core/` の雛形（ドメインエラーと結果の型、認証済みユーザーの型）、ESLint のルール、`getPrisma()`。小さい猫種（`neko-action.ts`）で形を決める |
 | 1-2b | 投稿（`post-action.ts`）。2つの PR に分ける: ① 読み取り（一覧・検索・詳細・サイト全体の集計、共存実績の集計）、② 書き込み（作成・削除・いいね） |
-| 1-2c | 植物（`plant-action.ts`、`plant-name-query.ts`）と AI 判定（`plant-identification-action.ts`） |
+| 1-2c | 植物（`plant-action.ts`、`plant-name-query.ts`）と AI 判定（`plant-identification-action.ts`）。2つの PR に分ける: ① 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化も移す）、② AI 判定（回数の上限・判定の記録・既存の植物との突き合わせ） |
 | 1-2d | ユーザー・猫（`user-action.ts`、`user-data.ts`）、退会（`settings/account/actions.ts`） |
 | 1-2e | 管理（`admin/actions.ts`、`/admin` のページ）、残りの Prisma の直接呼び出し（`sitemap.ts`、`api/health`）。`src/lib/prisma.ts` の default export を削除する |
 

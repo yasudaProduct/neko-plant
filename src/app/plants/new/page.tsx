@@ -1,5 +1,5 @@
 import { Metadata } from "next";
-import { MAX_PLANT_NAME_LENGTH } from "@/lib/const";
+import { MAX_PLANT_NAME_LENGTH } from "@/core/plant/limits";
 import PlantNewForm from "./PlantNewForm";
 
 export const metadata: Metadata = {

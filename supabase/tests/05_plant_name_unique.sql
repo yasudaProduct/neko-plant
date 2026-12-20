@@ -7,7 +7,7 @@
 -- カタログではなく実際の INSERT の結果として固定する
 -- （インデックスの存在自体は 01_rls_structure.sql の第7節が担保する）。
 --
--- アプリ側の同一実装は src/lib/plant-name.ts / src/lib/plant-name-query.ts。
+-- アプリ側の同一実装は src/core/plant/plant-name.ts / src/core/plant/plant-name-query.ts。
 -- 正規化を変えるならマイグレーション・TS・このテストをセットで更新すること。
 --
 -- fixture は pgtap プレフィックス付きで、rollback により消える。

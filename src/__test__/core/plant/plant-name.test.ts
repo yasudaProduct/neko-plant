@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePlantName, plantNameKey } from "@/lib/plant-name";
+import { normalizePlantName, plantNameKey } from "@/core/plant/plant-name";
 
 // 期待値は plants_name_normalized_key の式
 //   lower(btrim(regexp_replace(normalize(name, NFKC), '\s+', ' ', 'g')))

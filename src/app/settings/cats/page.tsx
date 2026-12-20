@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { ja } from "date-fns/locale";
 import { getDisplayPetAge, SEX_LABEL } from "@/lib/pet";
 import { createClient } from "@/lib/supabase/server";
-import { getUserPets, getUserProfileByAuthId } from "@/actions/user-action";
+import { getMyPets, getUserProfileByAuthId } from "@/actions/user-action";
 import { getNekoSpecies } from "@/actions/neko-action";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ export default async function CatsSettingsPage() {
   }
 
   const [pets, nekoSpecies] = await Promise.all([
-    getUserPets(profile.id),
+    getMyPets(),
     getNekoSpecies(),
   ]);
 
@@ -44,7 +44,7 @@ export default async function CatsSettingsPage() {
       </div>
 
       <div className="flex flex-col gap-3">
-        {(pets ?? []).map((pet) => {
+        {pets.map((pet) => {
           // 誕生日があれば、登録時の値ではなく現在の年齢を出す
           const age = getDisplayPetAge(pet);
 

@@ -1,24 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
-import { getUserData } from "@/lib/user-data";
-import prisma from "@/lib/prisma";
+import { findMe } from "@/core/user/find-me";
+import { getActor } from "@/lib/core-adapter";
+import prisma, { getPrisma } from "@/lib/prisma";
 
 const VALID_ROLES = ["user", "admin", "moderator"] as const;
 
 export async function updateUserRole(userId: number, role: string) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const actor = await getActor();
 
-  if (!user) {
+  if (!actor) {
     throw new Error("認証が必要です");
   }
 
-  const userData = await getUserData(user.id);
-  if (!userData || userData.role !== "admin") {
+  const me = await findMe(getPrisma(), actor);
+  if (!me?.isAdmin) {
     throw new Error("管理者権限が必要です");
   }
 

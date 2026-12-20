@@ -1,21 +1,18 @@
-import prisma from "@/lib/prisma";
+import prisma, { getPrisma } from "@/lib/prisma";
 import { STORAGE_PATH } from "@/lib/const";
 import UserManagement from "./UserManagement";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getUserData } from "@/lib/user-data";
+import { findMe } from "@/core/user/find-me";
+import { getActor } from "@/lib/core-adapter";
 
 export default async function UsersAdmin() {
   // layout/middleware に加え、データ取得に最も近いここでも認可する (多層防御)
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const actor = await getActor();
+  if (!actor) {
     redirect("/signin");
   }
-  const userData = await getUserData(user.id);
-  if (!userData || userData.role !== "admin") {
+  const me = await findMe(getPrisma(), actor);
+  if (!me?.isAdmin) {
     redirect("/");
   }
 

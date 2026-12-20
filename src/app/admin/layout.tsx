@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { getUserData } from "@/lib/user-data";
+import { findMe } from "@/core/user/find-me";
+import { getActor } from "@/lib/core-adapter";
+import { getPrisma } from "@/lib/prisma";
 import Link from "next/link";
 
 export default async function AdminLayout({
@@ -8,18 +9,16 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const actor = await getActor();
 
-  if (!user) {
+  if (!actor) {
     redirect("/signin");
   }
 
-  const userData = await getUserData(user.id);
+  // ロールは JWT のクレームではなく DB から読む（ロールの変更をすぐに効かせるため）
+  const me = await findMe(getPrisma(), actor);
 
-  if (!userData || userData.role !== "admin") {
+  if (!me?.isAdmin) {
     redirect("/");
   }
 

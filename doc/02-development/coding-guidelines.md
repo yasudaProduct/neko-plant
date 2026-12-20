@@ -50,7 +50,7 @@ if (!user) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, ... };
 `"use server"` の関数は**クライアントから任意の引数で直接呼べるエンドポイント**になります。
 
 `role` など権限に関わる情報を返す関数は `"use server"` に置かないでください
-（例: `src/lib/user-data.ts` の `getUserData()` はあえて Server Action にしていません）。
+（例: 管理者かどうかを返す core の `findMe()` は、ページと Server Action の中で呼ぶだけで、Server Action としては export していません）。
 
 ### クライアント由来の値は再検証する
 

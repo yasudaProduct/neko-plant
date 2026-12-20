@@ -64,8 +64,9 @@ Prisma は RLS をバイパスするため、**認可判定は Server Action / R
 **業務ロジックは `src/core/` に移している途中です**（[core.md](./core.md)）。core に移した処理では、
 ログインの確認は Server Action の `getActor()`（中で `getUser()` を呼ぶ）で行い、所有者とロールの確認は core の中で行います。
 
-`src/lib/user-data.ts` の `getUserData()` は `role` を含むため、**あえて `"use server"` を付けていません**。
-`"use server"` ファイルに置くと、クライアントから任意の `authId` で呼び出せる無認証エンドポイントになるためです。
+管理者かどうかは、core の `findMe()`（`src/core/user/find-me.ts`）で DB の `role` から読みます。管理画面と植物の編集のページも、
+`getActor()` のあとに `findMe()` を呼んで確かめます。`findMe()` は管理者かどうかを返すため、**`"use server"` のファイルから export しません**。
+export すると、クライアントから直接呼べる無認証エンドポイントになるためです。
 
 ## リクエストの流れ
 

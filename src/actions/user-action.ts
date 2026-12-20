@@ -4,7 +4,7 @@ import { Pet, SexType } from "@/types/neko";
 import { UserProfile } from "@/types/user";
 import { UserPlantCollectionItem, UserStats } from "@/types/post";
 import { MAX_PET_NAME_LENGTH, MAX_USER_BIO_LENGTH, STORAGE_PATH } from "@/lib/const";
-import { isValidOwnedImagePath } from "@/lib/storage-path";
+import { isValidOwnedImagePath } from "@/core/storage-path";
 import { Prisma } from "@/generated/prisma/client";
 import prisma from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";

@@ -342,13 +342,15 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 1-5（Next.js 16 への更新）は、Phase 0 の PoC と Next.js 16 の調査の結果で足したものです。Next.js 15 のセキュリティ修正が 2027-01-31 で終わるので、1-2 より先に行います。
 当初ここにあった 1-6（アプリの Prisma の生成物を Workers 用にする）は、Workers 用のビルドだけの変更になったので Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました（[P9](#prisma-の生成物について2026-12-11-に確認)）。
 
-> **進み具合**: 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
+> **進み具合: Phase 1 の変更はすべて本番に出しました（2026-12-22）。** 次は Phase 2（Cloudflare 側の環境構築）です。
+>
+> 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
 > Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージし、[#139](https://github.com/yasudaProduct/neko-plant/pull/139) で本番に出しました（2026-12-14）。
 > 1-5（Next.js 16.5.2 への更新）は [#140](https://github.com/yasudaProduct/neko-plant/pull/140) で develop にマージし、[#141](https://github.com/yasudaProduct/neko-plant/pull/141) で本番に出しました（2026-12-18）。
 > 1-2 は、1-2a（`src/core/` の土台と猫種の一覧）を [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取りと共存実績の集計）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 1-2b の2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
-> 1-2c からあとの進み具合は、[1-2](#1-2-srccore-を作りserver-actions-の中身を移すd1) の節に書いています。
+> 1-2c から 1-2e までの進み具合は、[1-2](#1-2-srccore-を作りserver-actions-の中身を移すd1) の節に書いています。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -386,7 +388,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 
 #### 1-2. `src/core/` を作り、Server Actions の中身を移す（D1）
 
-> **進み具合: 1-2a〜1-2d を本番に出しました。**
+> **進み具合: 1-2a〜1-2e をすべて本番に出しました（2026-12-22 に完了）。**
 > 1-2a は [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取り）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
@@ -394,6 +396,9 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > 2つ目（AI 判定の回数の上限・判定の記録・既存の植物との突き合わせ）は [#154](https://github.com/yasudaProduct/neko-plant/pull/154) で develop にマージし、[#155](https://github.com/yasudaProduct/neko-plant/pull/155) で本番に出しました（2026-12-20）。
 > 1-2d の1つ目（ユーザーと猫の読み取り）は [#156](https://github.com/yasudaProduct/neko-plant/pull/156) で develop にマージし、[#157](https://github.com/yasudaProduct/neko-plant/pull/157) で本番に出しました（2026-12-20）。
 > 2つ目（プロフィールの更新・プロフィール画像の変更・猫の追加・編集・削除と、退会で消す画像の収集）は [#158](https://github.com/yasudaProduct/neko-plant/pull/158) で develop にマージし、[#159](https://github.com/yasudaProduct/neko-plant/pull/159) で本番に出しました（2026-12-20）。
+> 1-2e（管理画面と、sitemap・`/api/health` に残っていた Prisma の直接呼び出し）は [#160](https://github.com/yasudaProduct/neko-plant/pull/160) で develop にマージし、[#161](https://github.com/yasudaProduct/neko-plant/pull/161) で本番に出しました（2026-12-22）。
+> [#161](https://github.com/yasudaProduct/neko-plant/pull/161) には、develop の CI の `security` ジョブを落としていた `mysql2` の脆弱性（Prisma の CLI が使うもので、本番の実行時には載らない）を
+> `overrides` で直した [#162](https://github.com/yasudaProduct/neko-plant/pull/162) も入っています（[deployment.md](../04-operations/deployment.md#security-ジョブが落ちたとき)）。
 > 1-2a の本番では、`/api/health` が 200 を返すこと、投稿の検索（`/plants?tab=posts`）の猫種の選択肢が 49 件すべて名前の順に出て、
 > ID と名前だけを含むことを確かめました。ログインが要る猫の登録（`/settings/cats`）と投稿（`/posts/new`）の選択肢は、未ログインでは開けないので確かめていません。
 > 1-2b の1つ目の本番では、フィード（`/`）、投稿の検索（検索語と猫種）、植物ページ、投稿の詳細、プロフィールが 200 を返し、写真の公開 URL と共存実績の猫の数が出ることを確かめました。
@@ -411,6 +416,9 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > マージから本番の反映までが短く、反映の前の本番を記録できなかったので、前後の比較はしていません。ログインが要る画面の確認の結果は、まだ記録していません。
 > 1-2d の2つ目の本番では、ログインなしで 41 項目を確かめました。1つ目と同じ項目にログイン画面（`/signin`）を足したもので、結果も1つ目と同じでした。
 > 2つ目で変わったのはログインが要る書き込み（プロフィール・猫・退会）なので、新しい動きそのものはログインなしでは確かめられません。ログインが要る確認の結果は、まだ記録していません。
+> 1-2e の本番では、ログインなしで 44 項目を確かめました。1-2d の2つ目の 41 項目に、`/api/health` の中身と、`/sitemap.xml` が XML を返して URL が並ぶことを足したものです。
+> 今回は反映の前の本番も同じ項目で記録して比べ、項目の結果、`/api/health` の中身、`/sitemap.xml` に並ぶ 34 件の URL とヘッダーが前後ですべて同じでした。
+> 管理画面（`/admin`・`/admin/users`）は、未ログインではログイン画面に移ります。管理画面の表示と権限の変更はログインが要るので、確認の結果はまだ記録していません。
 > どれも本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。決まりと今の形は [core.md](../03-architecture/core.md) が正です。
 
 業務ロジックを `src/core/` に切り出し、Server Actions（`src/actions/*.ts`、`src/app/**/actions.ts`）を
@@ -757,7 +765,6 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 - `package.json` の `vercel-build` を削除する。`.gitignore` の `.vercel` も削除する
 - Prisma の生成物の差し替え（P9）は残す。Node.js 用の生成物は、開発とテスト（`next dev`・Vitest・E2E のシード）で使い続ける
 - 4.5MB 上限を前提にしたコメントを直す（D14）。`MAX_PROCESSED_IMAGE_SIZE`（4MB）の値は変えず、理由を書き換える
-- `overrides.sharp` は Workers では使われないが、`npm audit` の対象には残るので、外すかどうかを判断する
 - 検証用サブドメイン、Cloudflare Access のアプリ、Supabase Auth の検証用 Redirect URL を削除する
 - Vercel のプロジェクトを削除し、プランを解約する
 - 下記のドキュメントを更新し、本書を `99-archive/` へ移す

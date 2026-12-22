@@ -2,7 +2,6 @@ import { test as setup } from '@playwright/test';
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
 // import { createClient } from '@supabase/supabase-js';
-// import prisma from '../src/lib/prisma';
 
 const authFile = 'playwright/.auth/user.json';
 const adminAuthFile = 'playwright/.auth/admin.json';

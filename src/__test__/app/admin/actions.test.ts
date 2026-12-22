@@ -1,96 +1,102 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { updateUserRole } from '@/app/admin/actions';
+import { updateUserRole as updateUserRoleCore } from '@/core/admin/update-user-role';
 import type { Db } from '@/core/db';
-import { findMe } from '@/core/user/find-me';
+import { fail, ok } from '@/core/result';
 import { getActor } from '@/lib/core-adapter';
-import prisma, { getPrisma } from '@/lib/prisma';
+import { getPrisma } from '@/lib/prisma';
+import { reportError } from '@/lib/report-error';
 import { revalidatePath } from 'next/cache';
+import { ActionErrorCode } from '@/types/common';
 
-// 管理画面の権限の変更。管理者かどうかは core の findMe で確かめる（中身は src/__test__/core/user/find-me.test.ts）。
-// /admin はミドルウェアでも管理者以外を止めているが、Server Action はそれに頼らず自分でも確かめる。
-// ここでは、その確かめ方と、確かめに通らないときに DB を書き換えないことを見る
+// 管理画面の権限の変更。管理者かどうか・権限の値・相手がいるかは core が確かめる
+// （中身は src/__test__/core/admin/update-user-role.test.ts）。
+// ここでは、ログインしたユーザーと入力を core に渡すことと、core の結果の変換（再検証とエラーの通知）だけを見る
 
-vi.mock('@/lib/prisma', () => {
-    const prisma = {
-        public_users: {
-            update: vi.fn(),
-        },
-    };
-    return { default: prisma, getPrisma: vi.fn() };
-});
+vi.mock('@/lib/prisma', () => ({
+    getPrisma: vi.fn(),
+}));
 
-vi.mock('@/lib/core-adapter', () => ({
+// getActor だけを差し替え、core のエラーを ActionResult に変える toActionResult は本物を使う
+vi.mock('@/lib/core-adapter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('@/lib/core-adapter')>()),
     getActor: vi.fn(),
 }));
 
-vi.mock('@/core/user/find-me', () => ({
-    findMe: vi.fn(),
+vi.mock('@/lib/supabase/server', () => ({
+    createClient: vi.fn(),
+}));
+
+vi.mock('@/core/admin/update-user-role', () => ({
+    updateUserRole: vi.fn(),
 }));
 
 vi.mock('next/cache', () => ({
     revalidatePath: vi.fn(),
 }));
 
-const db = { tag: 'db' } as unknown as Db;
-const actor = { authId: 'auth-admin' };
+vi.mock('@/lib/report-error', () => ({
+    reportError: vi.fn(),
+}));
 
-function me(isAdmin: boolean) {
-    return { id: 1, authId: actor.authId, aliasId: 'testadmin', isAdmin };
-}
+/** core に渡す db。中身は core のテストで確かめるので、ここでは getPrisma() の db がそのまま渡ることだけを見る */
+const db = {} as Db;
+const actor = { authId: 'auth-admin' };
 
 describe('updateUserRole', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(getPrisma).mockReturnValue(db);
+        vi.mocked(getActor).mockResolvedValue(actor);
     });
 
-    it('未ログインなら例外にし、DB を書き換えない', async () => {
+    it('未ログインの場合は core を呼ばずに AUTH_REQUIRED', async () => {
         vi.mocked(getActor).mockResolvedValue(null);
 
-        await expect(updateUserRole(2, 'admin')).rejects.toThrow('認証が必要です');
-        expect(findMe).not.toHaveBeenCalled();
-        expect(prisma.public_users.update).not.toHaveBeenCalled();
+        const result = await updateUserRole(2, 'admin');
+
+        expect(result).toEqual({ success: false, code: ActionErrorCode.AUTH_REQUIRED, message: 'ログインが必要です。' });
+        expect(updateUserRoleCore).not.toHaveBeenCalled();
         expect(revalidatePath).not.toHaveBeenCalled();
     });
 
-    it('管理者でなければ例外にし、DB を書き換えない', async () => {
-        vi.mocked(getActor).mockResolvedValue(actor);
-        vi.mocked(findMe).mockResolvedValue(me(false));
+    it('ログインしたユーザーと入力を core に渡し、ユーザー一覧を再検証する', async () => {
+        vi.mocked(updateUserRoleCore).mockResolvedValue(ok());
 
-        await expect(updateUserRole(2, 'admin')).rejects.toThrow('管理者権限が必要です');
-        expect(findMe).toHaveBeenCalledWith(db, actor);
-        expect(prisma.public_users.update).not.toHaveBeenCalled();
-        expect(revalidatePath).not.toHaveBeenCalled();
-    });
+        const result = await updateUserRole(2, 'moderator');
 
-    it('public.users の行が無ければ管理者ではないとして例外にする', async () => {
-        vi.mocked(getActor).mockResolvedValue(actor);
-        vi.mocked(findMe).mockResolvedValue(null);
-
-        await expect(updateUserRole(2, 'admin')).rejects.toThrow('管理者権限が必要です');
-        expect(prisma.public_users.update).not.toHaveBeenCalled();
-    });
-
-    it('管理者でも、決まった権限以外は例外にし、DB を書き換えない', async () => {
-        vi.mocked(getActor).mockResolvedValue(actor);
-        vi.mocked(findMe).mockResolvedValue(me(true));
-
-        await expect(updateUserRole(2, 'owner')).rejects.toThrow('不正なロールです');
-        expect(prisma.public_users.update).not.toHaveBeenCalled();
-        expect(revalidatePath).not.toHaveBeenCalled();
-    });
-
-    it.each(['user', 'moderator', 'admin'])('管理者は権限を %s に変えられる', async (role) => {
-        vi.mocked(getActor).mockResolvedValue(actor);
-        vi.mocked(findMe).mockResolvedValue(me(true));
-
-        await updateUserRole(2, role);
-
-        expect(findMe).toHaveBeenCalledWith(db, actor);
-        expect(prisma.public_users.update).toHaveBeenCalledWith({
-            where: { id: 2 },
-            data: { role },
-        });
+        expect(updateUserRoleCore).toHaveBeenCalledWith(db, actor, { userId: 2, role: 'moderator' });
+        expect(result).toEqual({ success: true, message: '権限を変更しました。' });
+        expect(revalidatePath).toHaveBeenCalledTimes(1);
         expect(revalidatePath).toHaveBeenCalledWith('/admin/users');
+    });
+
+    it.each([
+        ['管理者でない', ActionErrorCode.FORBIDDEN, '管理者権限が必要です。'],
+        ['決まった権限以外', ActionErrorCode.VALIDATION_ERROR, '権限の指定が不正です。'],
+        ['相手がいない', ActionErrorCode.NOT_FOUND, '対象のユーザーが見つかりません。'],
+    ] as const)('core の業務上のエラー（%s）は、そのまま返し、再検証も通知もしない', async (_label, code, message) => {
+        vi.mocked(updateUserRoleCore).mockResolvedValue(fail(code, message));
+
+        const result = await updateUserRole(2, 'admin');
+
+        expect(result).toEqual({ success: false, code, message });
+        expect(revalidatePath).not.toHaveBeenCalled();
+        expect(reportError).not.toHaveBeenCalled();
+    });
+
+    it('core が throw したら通知して INTERNAL_SERVER_ERROR（再検証はしない）', async () => {
+        const error = new Error('DB down');
+        vi.mocked(updateUserRoleCore).mockRejectedValue(error);
+
+        const result = await updateUserRole(2, 'admin');
+
+        expect(result).toEqual({
+            success: false,
+            code: ActionErrorCode.INTERNAL_SERVER_ERROR,
+            message: '権限の変更に失敗しました。',
+        });
+        expect(reportError).toHaveBeenCalledWith(error, { scope: 'updateUserRole', userId: 2 });
+        expect(revalidatePath).not.toHaveBeenCalled();
     });
 });

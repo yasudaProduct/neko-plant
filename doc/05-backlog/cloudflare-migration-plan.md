@@ -386,13 +386,14 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 
 #### 1-2. `src/core/` を作り、Server Actions の中身を移す（D1）
 
-> **進み具合: 1-2a〜1-2c と 1-2d の1つ目を本番に出しました。**
+> **進み具合: 1-2a〜1-2d を本番に出しました。**
 > 1-2a は [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取り）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
 > 1-2c の1つ目（植物の読み書きと植物名の正規化）は [#152](https://github.com/yasudaProduct/neko-plant/pull/152) で develop にマージし、[#153](https://github.com/yasudaProduct/neko-plant/pull/153) で本番に出しました（2026-12-20）。
 > 2つ目（AI 判定の回数の上限・判定の記録・既存の植物との突き合わせ）は [#154](https://github.com/yasudaProduct/neko-plant/pull/154) で develop にマージし、[#155](https://github.com/yasudaProduct/neko-plant/pull/155) で本番に出しました（2026-12-20）。
 > 1-2d の1つ目（ユーザーと猫の読み取り）は [#156](https://github.com/yasudaProduct/neko-plant/pull/156) で develop にマージし、[#157](https://github.com/yasudaProduct/neko-plant/pull/157) で本番に出しました（2026-12-20）。
+> 2つ目（プロフィールの更新・プロフィール画像の変更・猫の追加・編集・削除と、退会で消す画像の収集）は [#158](https://github.com/yasudaProduct/neko-plant/pull/158) で develop にマージし、[#159](https://github.com/yasudaProduct/neko-plant/pull/159) で本番に出しました（2026-12-20）。
 > 1-2a の本番では、`/api/health` が 200 を返すこと、投稿の検索（`/plants?tab=posts`）の猫種の選択肢が 49 件すべて名前の順に出て、
 > ID と名前だけを含むことを確かめました。ログインが要る猫の登録（`/settings/cats`）と投稿（`/posts/new`）の選択肢は、未ログインでは開けないので確かめていません。
 > 1-2b の1つ目の本番では、フィード（`/`）、投稿の検索（検索語と猫種）、植物ページ、投稿の詳細、プロフィールが 200 を返し、写真の公開 URL と共存実績の猫の数が出ることを確かめました。
@@ -408,6 +409,8 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > ページに送る猫の情報に性別・誕生日・年齢と `auth_id` が含まれず、猫種は ID と名前だけであること。編集の導線が出ないこと。ユーザーIDの大文字違いと、無いユーザーIDが 404 になること。
 > 設定・投稿・管理画面がログイン画面に、植物の編集がトップに移ること。
 > マージから本番の反映までが短く、反映の前の本番を記録できなかったので、前後の比較はしていません。ログインが要る画面の確認の結果は、まだ記録していません。
+> 1-2d の2つ目の本番では、ログインなしで 41 項目を確かめました。1つ目と同じ項目にログイン画面（`/signin`）を足したもので、結果も1つ目と同じでした。
+> 2つ目で変わったのはログインが要る書き込み（プロフィール・猫・退会）なので、新しい動きそのものはログインなしでは確かめられません。ログインが要る確認の結果は、まだ記録していません。
 > どれも本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。決まりと今の形は [core.md](../03-architecture/core.md) が正です。
 
 業務ロジックを `src/core/` に切り出し、Server Actions（`src/actions/*.ts`、`src/app/**/actions.ts`）を
@@ -430,8 +433,10 @@ Workers 用の経路は Phase 2-3 で足します。
 | 1-2d | ユーザー・猫（`user-action.ts`、`user-data.ts`）、退会（`settings/account/actions.ts`）。2つの PR に分ける: ① 読み取り（プロフィール・プロフィールの集計・植物コレクション・猫の一覧。`user-data.ts` の `getUserData()` は消し、管理者かどうかは core の `findMe()` で確かめる）、② 書き込み（プロフィールの更新と画像の変更、猫の追加・編集・削除）と退会 |
 | 1-2e | 管理（`admin/actions.ts`、`/admin` のページ）、残りの Prisma の直接呼び出し（`sitemap.ts`、`api/health`）。`src/lib/prisma.ts` の default export を削除する |
 
-- 移行中は `src/lib/prisma.ts` の default export（シングルトン）と `getPrisma()` を並べて残し、1-2e で default export を消す。
-  `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` も default export を使っているので、1-2e で `getPrisma()` に移す（Node.js の経路を通る）
+- 移行中は `src/lib/prisma.ts` の default export（シングルトン）と `getPrisma()` を並べて残し、1-2e で default export を消した。
+  `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` も 1-2e で `getPrisma()` に移した（Node.js の経路を通る）
+- 管理者だけの読み取り（1-2e のダッシュボードとユーザー一覧）は、書き込みと同じ `CoreResult` を返し、管理者でなければ `FORBIDDEN` にした。
+  ほかの読み取りのように `null` を返すと、API が「権限がない（403）」と「無い（404）」を分けられないため（[core.md](../03-architecture/core.md#戻り値srccoreresultts)）
 - 業務ロジックではない `api/health` の `SELECT 1` と、sitemap の一覧取得は web に残してよい（`getPrisma()` を使う）
 - 外部サービスを呼ぶ処理（投稿削除と退会での Storage の削除、AI 判定の API 呼び出し、Notion）と `revalidatePath` は web 側に残す。
   core は「消すべき画像のパス」「再検証が必要な植物 ID と `alias_id`」などを戻り値で返す

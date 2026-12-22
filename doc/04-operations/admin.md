@@ -10,7 +10,7 @@
 | `admin` | 管理者。`/admin` 配下にアクセスできる |
 | `moderator` | ロール値としては受け付けるが、**現在アクセス制御上の特別扱いはない** |
 
-`moderator` は `updateUserRole` の許可リスト（`VALID_ROLES`）に含まれますが、
+`moderator` は権限の変更で受け付ける値（`src/core/admin/roles.ts` の `USER_ROLES`）に含まれますが、
 `/admin` の判定は `role === 'admin'` のみを見ます。実質的に `user` と同じ権限です。
 
 ## アクセス制御
@@ -20,10 +20,13 @@
 | 層 | 場所 | 内容 |
 | --- | --- | --- |
 | 1. ミドルウェア | `src/lib/supabase/middleware.ts` | `/admin` 配下で `users.role !== 'admin'` なら `/` へリダイレクト |
-| 2. Server Action | `src/app/admin/actions.ts` | `getActor()` と core の `findMe()` で再度 `role` を確認し、違えば例外（管理画面のレイアウトとページも、同じ方法で確かめてからデータを読む） |
+| 2. core | `src/core/admin/` | ダッシュボードの集計（`getAdminDashboard()`）・ユーザーの一覧（`listUsers()`）・権限の変更（`updateUserRole()`）が、最初に `requireAdmin()` で DB の `role` を確かめる。管理者でなければ何も読み書きせずに `FORBIDDEN` を返す |
+
+管理画面のレイアウト（`src/app/admin/layout.tsx`）も `getActor()` と core の `findMe()` で確かめます。
+ページは core が `FORBIDDEN` を返したらトップに移し、Server Action（`src/app/admin/actions.ts`）はエラーをそのまま画面に返します。
 
 ミドルウェアだけでは Server Action の直接呼び出しを防げないため、
-**Action 側でも必ず権限を確認**してください。
+**core の中で必ず権限を確認**してください（Prisma は RLS をバイパスします）。
 
 ## 画面
 
@@ -36,8 +39,13 @@
 
 ### 画面から
 
-`/admin/users` で管理者が変更します。`updateUserRole()` が
-認証 → 管理者判定 → ロール値のバリデーション → 更新 → `revalidatePath("/admin/users")` を行います。
+`/admin/users` で管理者が変更します。Server Action の `updateUserRole()` がログインを確かめ、
+core の `updateUserRole()` が 管理者判定 → ロール値のバリデーション → 相手がいるかの確認と更新 を行い、
+成功したら Server Action が `revalidatePath("/admin/users")` を呼びます。
+失敗したとき（相手のユーザーが消えていた、など）は、理由がトーストに出て、選んだ権限は元に戻ります。
+
+管理者は自分の権限も変えられます。自分を `user` にすると管理画面に入れなくなり、
+下の「最初の管理者を作る」と同じく DB を直接更新するまで戻せません。
 
 ### 最初の管理者を作る
 
@@ -83,6 +91,10 @@ UPDATE public.users SET role = 'admin' WHERE alias_id = '<対象のalias_id>';
 
 `admin-protection.test.ts` が `/admin` へのアクセス制御を検証します
 （`desktop-admin` プロジェクト、`@admin` タグ）。
+`admin-users.test.ts` は、シードの一般ユーザーの権限をモデレーターに変えて再読み込みしても残ることを確かめ、元に戻します。
+途中で落ちてもリトライが同じ状態から始まるよう、始める前に DB でその権限を一般ユーザーに戻します（シードも実行のたびに戻します）。
+
+core の確認（管理者でなければ DB の中身を読みも書きもしないこと、など）は、Vitest の `src/__test__/core/admin/` で確かめます。
 
 ## 関連ドキュメント
 

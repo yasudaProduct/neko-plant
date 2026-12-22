@@ -122,8 +122,8 @@ CI では Playwright ジョブがブラウザインストールより先に `sup
 | --- | --- | --- |
 | CSP | 本番は nonce ベース。`object-src 'none'`, `base-uri 'self'`, `frame-ancestors` 制限 | `src/lib/supabase/middleware.ts` |
 | パス偽装 | クライアントから受け取った画像パスを、DB に記録する前に再検証（`{auth_id}/` 配下・`..` 禁止・文字種制限・255文字以内）。投稿・プロフィール・猫の画像とも core の中（`createPost()`・`updateProfileImage()`・`addPet()`・`updatePet()`）で確かめる | `src/core/storage-path.ts` |
-| 認証情報の漏洩 | Prisma の `omit` で `auth_users` のパスワードハッシュ・各種トークンを全クエリから既定除外 | `src/lib/prisma.ts` |
-| 権限昇格 | 管理者かどうかを返す `findMe()` を `"use server"` のファイルから export しない。ページと Server Action は `getActor()` のあとに呼ぶ | `src/core/user/find-me.ts` |
+| 認証情報の漏洩 | Prisma の `omit` で `auth_users` のパスワードハッシュ・各種トークンを全クエリから既定除外。web は `getPrisma()` でだけ db を取る（シングルトンは export しない）ので、どこから読んでもこの設定が効く | `src/core/db.ts`・`src/lib/prisma.ts` |
+| 権限昇格 | 管理者かどうかを返す `findMe()` を `"use server"` のファイルから export しない。ページと Server Action は `getActor()` のあとに呼ぶ。管理画面の読み書きと権限の変更は、core の `requireAdmin()` を通してから行う | `src/core/user/find-me.ts`・`src/core/admin/require-admin.ts` |
 | 依存脆弱性 | `npm audit --omit=dev --audit-level=high` を CI でゲート。ビルド専用パッケージは `devDependencies` に置く（落ちたときの手順は [deployment.md](../04-operations/deployment.md#security-ジョブが落ちたとき)） | `.github/workflows/pull_request.yml` |
 
 ## 新しいテーブルを追加するときのチェックリスト

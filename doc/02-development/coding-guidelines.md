@@ -8,7 +8,7 @@
 | --- | --- |
 | `src/app/<route>/` | そのページでしか使わないコンポーネント |
 | `src/components/` | 複数ページで使う共通コンポーネント（shadcn/ui ベース） |
-| `src/actions/` | Server Actions（データ取得・変更）。ログインの確認と core の呼び出しだけの薄い層にしていく |
+| `src/actions/` | Server Actions（データ取得・変更）。ログインの確認と core の呼び出しだけの薄い層にする |
 | `src/core/` | 業務ロジック（DB の読み書き・認可・入力の検証）。Next.js に依存させない（[core.md](../03-architecture/core.md)） |
 | `src/lib/` | ユーティリティ、外部サービス連携、定数 |
 | `src/hooks/` | カスタムフック |
@@ -65,8 +65,9 @@ if (!user) return { success: false, code: ActionErrorCode.AUTH_REQUIRED, ... };
 
 ### core を呼ぶ
 
-業務ロジックは `src/core/` に移していきます。Server Action は「`getActor()` でログインを確かめる → `getPrisma()` の db で core を呼ぶ →
+業務ロジックは `src/core/` に置きます。Server Action は「`getActor()` でログインを確かめる → `getPrisma()` の db で core を呼ぶ →
 `revalidatePath` と `ActionResult` への変換」だけにします。想定外の例外は `try/catch` で受けて `reportError` で通知します。
+DB には `getPrisma()` でだけ接続します（`src/lib/prisma.ts` はシングルトンを export しません）。
 core のルール（Next.js を import しない、環境変数を読まない、など）と書き方の例は [core.md](../03-architecture/core.md) にあります。
 
 - core は画像を Storage の中のパスで返します。公開 URL にするのは Server Action です（例: `post-action.ts` の `toPost()`）

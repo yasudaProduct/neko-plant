@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next'
-import prisma from '@/lib/prisma'
+import { getPrisma } from '@/lib/prisma'
 import { getNews } from '@/actions/news-action'
 import { SITE_URL } from '@/lib/site'
 import { reportError } from '@/lib/report-error'
@@ -10,6 +10,9 @@ const BASE_URL = SITE_URL
 export const revalidate = 3600
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+    // 一覧を取るだけで業務ロジックではないので、core に移さずここで読む（doc/03-architecture/core.md）
+    const prisma = getPrisma()
+
     // 静的ページ
     const now = new Date()
     const staticPages: MetadataRoute.Sitemap = [

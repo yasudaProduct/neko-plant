@@ -57,9 +57,15 @@ Vercel はメジャーしか選べないので、デプロイのビルドログ�
 4. 実行時に使われるのにパッチ版がない場合は、ゲートを緩めずに代替パッケージへの置き換えを検討する
 
 **Prisma の CLI は devDependencies に置いても本番スコープで監査されます。** `@prisma/client` が `prisma`（CLI）を任意の peer 依存に持つためです。
-`package.json` の `overrides.effect`（`3.22.6`）はこのために置いています。`@prisma/config@7.10.1` が `effect@3.20.0` に固定しており、
-ReDoS（GHSA-7589-6fvf-x4pw、`<=3.22.0` が対象）で落ちるためです。`effect` は CLI の設定の読み込みでしか使われず、アプリの実行時には載りません。
-Prisma を更新したら `npm ls effect` を見て、Prisma 側が修正版を使うようになっていれば `overrides.effect` を外します。
+`package.json` の `overrides` の `effect` と `mysql2` は、このために置いています。どちらも Prisma が修正前の版に固定していて、`security` ジョブが落ちたためです。
+
+| `overrides` | Prisma 側の固定 | 脆弱性 | CLI での使われ方 |
+| --- | --- | --- | --- |
+| `effect`（`3.22.6`） | `@prisma/config@7.10.1` が `effect@3.20.0` | ReDoS（GHSA-7589-6fvf-x4pw、`<=3.22.0` が対象） | 設定の読み込みだけ |
+| `mysql2`（`3.27.0`） | `prisma@7.10.1` が `mysql2@3.24.4` | SQL インジェクション（GHSA-f763-mv98-7rv9、`<=3.24.6` が対象）。2026-12-22 の develop の CI で見つかった（12-20 の CI では出ていなかった） | MySQL のデータベースにつなぐときだけ読み込む。PostgreSQL を使うこのアプリでは読み込まれない |
+
+どちらもアプリの実行時には載りません（本番のビルドで、Next.js が実行時に要るとしたファイルに入っていない）。
+Prisma を更新したら `npm ls effect mysql2` を見て、Prisma 側が修正版を使うようになっていれば、`overrides` のその項目を外します。
 同じ理由で本番スコープに入った `cross-spawn`（GHSA-ghv9-86vm-4v8m ほか。Windows のみが対象）は、lockfile 上で修正版の 7.1.2 に上げています。
 
 devDependencies 側の high 以上は CI のゲート対象外のため、`npm audit`（`--omit=dev` なし）で時々確認する。

@@ -1,7 +1,10 @@
 import { test, expect } from '@playwright/test';
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
-import prisma from '../src/lib/prisma';
+import { getPrisma } from '../src/lib/prisma';
+
+// テストの前提のデータ（植物の ID）を、アプリと同じ経路（src/lib/prisma.ts）で DB から引く
+const prisma = getPrisma();
 
 /**
  * 主要フロー M3（植物と猫の共存を調べる）

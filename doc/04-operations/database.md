@@ -152,7 +152,7 @@ Prisma 7 は node-postgres に任せるため、解釈と既定値が変わり�
 
 1. 3つのパッケージを同じ版にして入れる（`npm install --save-exact`。`prisma` は `-D`）
 2. `npm audit --omit=dev --audit-level=high` を確認する。`@prisma/client` は `prisma`（CLI）を任意の peer 依存に持つため、
-   **CLI の依存も本番の依存として監査されます**。`package.json` の `overrides.effect` はこのために置いている
+   **CLI の依存も本番の依存として監査されます**。`package.json` の `overrides` の `effect` と `mysql2` はこのために置いている
    （[deployment.md](./deployment.md#security-ジョブが落ちたとき)）
 3. `npm run db:pull` でモデル定義に差分が出ないか確認する
 4. `npx playwright test --list` で E2E のテストファイルが全部読み込めるか確認する（生成物の形式が変わると `e2e/plant-page.test.ts` で落ちる）

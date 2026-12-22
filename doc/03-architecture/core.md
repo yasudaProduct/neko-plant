@@ -4,12 +4,12 @@
 モノレポにするとき（[api-plan.md §3](../05-backlog/api-plan.md#3-モノレポ化)）に `packages/core` へ移します。
 API のフレームワークを後から選べるように、core は Next.js にも特定のフレームワークにも依存させません。
 
-> **移行中です。** Server Actions の中身を、ドメインごとに core へ移しています（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)）。
-> 今 core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計、
+> **Server Actions とページの業務ロジックは、すべて core に移しました**（[移行計画の 1-2](../05-backlog/cloudflare-migration-plan.md#1-2-srccore-を作りserver-actions-の中身を移すd1)、1-2a〜1-2e）。
+> core にあるのは、猫種の一覧、投稿（一覧・詳細・サイト全体の集計と、作成・削除・いいね）、共存実績の集計、
 > 植物（一覧・検索・詳細と、追加・編集・削除。植物名の正規化）、AI 判定（回数の上限・判定の記録・既存の植物との突き合わせ）、
 > ユーザーと猫（プロフィール・プロフィールの集計・植物コレクション・猫の一覧の読み取りと、プロフィールの更新・プロフィール画像の変更・
-> 猫の追加・編集・削除、退会で消す画像のパスの収集）です。
-> まだ移していないもの（管理画面の集計・ユーザーの一覧・権限の変更、sitemap、`/api/health`）は、今までどおり Prisma を直接使っています（移行計画の 1-2e）。
+> 猫の追加・編集・削除、退会で消す画像のパスの収集）、管理画面（ダッシュボードの集計・ユーザーの一覧・権限の変更）です。
+> core を通さずに DB を使うのは、業務ロジックではない sitemap の一覧の取得と `/api/health` の `SELECT 1` だけです（どちらも `getPrisma()` で db を取る）。
 
 ## 全体の形
 
@@ -49,7 +49,8 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 - **`revalidatePath` とエラーの通知（`reportError`）は呼び出し側で行う。** どちらも Next.js（`after()`）や Workers（`waitUntil`）に依存するため。
   core は再検証に使う値（投稿に付けた植物の ID、投稿した人の `alias_id` など）を返し、どのページを再検証するかは web が決める
 - **ロールは JWT のクレームではなく DB（`public.users.role`）から読む。** ロールの変更をすぐに効かせるため。
-  core の中でも web のページ（管理画面と植物の編集）でも、`findMe()` の `isAdmin` で確かめる
+  core の中でも web のページ（管理画面のレイアウトと植物の編集）でも、`findMe()` の `isAdmin` で確かめる。
+  管理画面の読み書きは、core の `requireAdmin()`（`admin/require-admin.ts`）を最初に通す
 - **画像は Storage の中のパスで返す。** 公開 URL にするのは呼び出し側。公開 URL の元になる Supabase の URL は環境変数にあり、
   アプリ向けの縮小画像の URL の形も API v1 で決めるため（[api-plan.md §4](../05-backlog/api-plan.md#4-画像)）。
   web は Server Action で公開 URL にする（例: `post-action.ts` の `toPost()`）
@@ -59,7 +60,7 @@ DB が守ってくれないので、認可（ログインの有無、所有者�
 | 置くもの | 置かないもの |
 | --- | --- |
 | DB の読み書き、認可、集計（共存実績など） | UI、`revalidatePath`、Cookie・セッションの扱い |
-| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`、AI 判定の回数の上限の既定値は `plant-identification/limits.ts`、プロフィールの上限とユーザーIDの予約語は `user/limits.ts`、猫の名前の上限は `pet/limits.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
+| 入力の zod スキーマ、ドメインの定数（枚数・文字数の上限など。投稿の上限は `post/limits.ts`、植物名の上限は `plant/limits.ts`、AI 判定の回数の上限の既定値は `plant-identification/limits.ts`、プロフィールの上限とユーザーIDの予約語は `user/limits.ts`、猫の名前の上限は `pet/limits.ts`、ユーザーの権限の値は `admin/roles.ts`） | 外部サービスの呼び出し（Storage・AI・Notion・Webhook） |
 | 純粋な関数: 共存実績のランクと文言（`coexistence/rank.ts`）、ページングと検索語の丸め（`pagination.ts`）、ID の検証（`id.ts`）、画像パスの検証（`storage-path.ts`）、植物名の正規化（`plant/plant-name.ts`） | 環境変数の読み取り、画像の公開 URL の組み立て |
 
 共存実績の文言を core に置くのは、**「危険と断定しない」表現を web とアプリで同じにする**ためです
@@ -89,8 +90,9 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 - 呼び出し側が署名を検証してから作る。web では `getActor()` が `supabase.auth.getUser()` から作る（`getSession()` は署名を検証しないので使わない）
 - ロールは `Actor` に入れない。core が DB から読む。ログインしたユーザーの `public.users` の行（ID・`alias_id`・管理者か）は、
   `findMe()`（`src/core/user/find-me.ts`）で引く
-- web のページで管理者かどうかを確かめるとき（管理画面、植物の編集）も、`getActor()` のあとに `findMe()` を呼ぶ。
+- web のページで管理者かどうかを確かめるとき（管理画面のレイアウト、植物の編集）も、`getActor()` のあとに `findMe()` を呼ぶ。
   未ログインと管理者でないときで、リダイレクト先を分けられるようにするため。
+  管理画面のページは、`getActor()` のあとに core の読み取り（`getAdminDashboard()`・`listUsers()`）を呼び、失敗ならトップに移す。
   `findMe()` は管理者かどうかを返すので、`"use server"` のファイルから export しない（クライアントから直接呼べるエンドポイントになるため）
 - ログインが要らない読み取り（投稿の一覧など）は `Actor | null` を受け取る。ログインしていれば、いいね済みか・自分の投稿かの判定に使う
 
@@ -100,6 +102,7 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 | --- | --- |
 | 業務上の失敗がありうる操作（書き込みなど） | `CoreResult<T>`。成功は `ok(value)`、失敗は `fail(code, message, data?)`。ID として正しくない値（小数など）は、DB に問い合わせずに、無いものとして `NOT_FOUND` にする（消す投稿、投稿に付ける植物と猫など） |
 | 読み取り | 値をそのまま返す。対象が無ければ `null`（API は 404 にする）。ID として正しくない値（小数など）も、DB に問い合わせずに `null`（一覧なら空）にする |
+| 権限が要る読み取り（管理画面のダッシュボードとユーザー一覧） | 書き込みと同じく `CoreResult<T>`。管理者でなければ `FORBIDDEN`。`null` では API が「権限がない（403）」と「無い（404）」を分けられないため |
 | 想定外の失敗（DB の障害など） | **throw する。** 通知とユーザー向けのエラーへの変換は呼び出し側で行う |
 
 - `fail()` の `message` は、ユーザーに見せる日本語のメッセージ。web とアプリで同じ文言を出す
@@ -165,7 +168,7 @@ Server Actions は「ログインの確認 → core の呼び出し → `revalid
 
 | 関数 | 置き場 | 役割 |
 | --- | --- | --- |
-| `getPrisma()` | `src/lib/prisma.ts` | core に渡す db を返す。今は Node.js のシングルトンを返すだけ。Workers の経路は移行計画の 2-3 で足す |
+| `getPrisma()` | `src/lib/prisma.ts` | core に渡す db を返す。web（と E2E のシード・テスト）が DB に接続する経路はこれだけ（シングルトンそのものは export しない）。今は Node.js のシングルトンを返すだけ。Workers の経路は移行計画の 2-3 で足す |
 | `getActor()` | `src/lib/core-adapter.ts` | `supabase.auth.getUser()` でログインを確かめ、`Actor` を返す。未ログインなら `null` |
 | `toActionResult(error)` | `src/lib/core-adapter.ts` | core のエラーを `ActionResult` の失敗に変える。コードとメッセージはそのまま使う |
 
@@ -259,6 +262,7 @@ export async function getPost(postId: number): Promise<Post | undefined> {
   トランザクションの外で書いたときにテストが落ちる（例: `post/create-post.test.ts`）
 - Server Actions のテストは「ログインの確認と、core の結果の変換」だけにする（例: `src/__test__/actions/neko-action.test.ts`。書き込みは `post-action.test.ts`。
   外部サービスを呼ぶ順番と失敗の扱いも、ここで確かめる。退会は `src/__test__/app/settings/account/actions.test.ts`）
+- 管理者だけの操作は、管理者でないときに DB の中身を読みも書きもしないことまで確かめる（例: `src/__test__/core/admin/` の `expectNoDataAccess()`）
 - 同じドメインのテストで使う DB の行やモックの db は、`src/__test__/core/<ドメイン>/` のファイルにまとめてよい（例: `post/post-fixtures.ts`）
 - Workers のランタイムでのテスト（`@cloudflare/vitest-pool-workers` など）は、API を作るときに検討する
 

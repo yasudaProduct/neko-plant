@@ -1,8 +1,11 @@
 import { readFileSync } from 'fs';
 import dotenv from 'dotenv';
 dotenv.config({ path: '.env.local' });
-import prisma from '../src/lib/prisma';
+import { getPrisma } from '../src/lib/prisma';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+// アプリと同じ経路（src/lib/prisma.ts）で DB に接続する
+const prisma = getPrisma();
 
 type SeededUser = {
     userId: number;

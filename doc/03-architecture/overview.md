@@ -61,11 +61,12 @@ Prisma は RLS をバイパスするため、**認可判定は Server Action / R
 2. `supabase.auth.getUser()` でログインユーザーを取得（`getSession()` は JWT 署名を検証しないため使わない）
 3. 取得した `auth_id` を使って Prisma でデータを読み書きし、所有者チェックを行う
 
-**業務ロジックは `src/core/` に移している途中です**（[core.md](./core.md)）。core に移した処理では、
+**業務ロジックは `src/core/` にあります**（[core.md](./core.md)）。
 ログインの確認は Server Action の `getActor()`（中で `getUser()` を呼ぶ）で行い、所有者とロールの確認は core の中で行います。
 
-管理者かどうかは、core の `findMe()`（`src/core/user/find-me.ts`）で DB の `role` から読みます。管理画面と植物の編集のページも、
-`getActor()` のあとに `findMe()` を呼んで確かめます。`findMe()` は管理者かどうかを返すため、**`"use server"` のファイルから export しません**。
+管理者かどうかは、core の `findMe()`（`src/core/user/find-me.ts`）で DB の `role` から読みます。管理画面のレイアウトと植物の編集のページも、
+`getActor()` のあとに `findMe()` を呼んで確かめます。管理画面のページと権限の変更は、core（`src/core/admin/`）の中でも確かめます。
+`findMe()` は管理者かどうかを返すため、**`"use server"` のファイルから export しません**。
 export すると、クライアントから直接呼べる無認証エンドポイントになるためです。
 
 ## リクエストの流れ
@@ -110,7 +111,7 @@ src/
 │   ├── posts/         投稿詳細・投稿フロー
 │   ├── zukan/         図鑑（検索・一覧）
 │   └── settings/      アカウント・プロフィール・猫の設定
-├── actions/      Server Actions（データ変更・取得）。中身は core に移し、薄い層にしていく
+├── actions/      Server Actions（データ変更・取得）。ログインの確認と core の呼び出しだけの薄い層
 ├── core/         業務ロジック（DB の読み書き・認可）。web と API で共有し、Next.js に依存させない（core.md）
 ├── components/   共通UIコンポーネント（shadcn/ui ベース）
 ├── contexts/     React Context（AuthDialogContext など）

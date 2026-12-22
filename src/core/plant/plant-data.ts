@@ -1,5 +1,5 @@
 // 植物の一覧（list-plants.ts）と詳細（get-plant.ts）で共通の、植物の読み方と変換
-import type { Prisma } from "../../generated/prisma/client";
+import type { Prisma } from "#prisma/client";
 import { countCoexistence, type PlantCoexistence } from "../coexistence/count-coexistence";
 import type { Db } from "../db";
 import type { PlantData } from "./types";

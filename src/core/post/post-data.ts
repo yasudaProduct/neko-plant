@@ -1,5 +1,5 @@
 // 投稿の一覧（list-posts.ts）と詳細（get-post.ts）で共通の、投稿の読み方と変換
-import type { Prisma } from "../../generated/prisma/client";
+import type { Prisma } from "#prisma/client";
 import type { PlantCoexistence } from "../coexistence/count-coexistence";
 import type { PostData } from "./types";
 

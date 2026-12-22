@@ -3,7 +3,7 @@ import type { Db } from "@/core/db";
 import { ErrorCode } from "@/core/result";
 import { updateProfile } from "@/core/user/update-profile";
 import { INVALID_INPUT_MESSAGE } from "@/core/validation";
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "#prisma/client";
 
 const actor = { authId: "auth-7" };
 

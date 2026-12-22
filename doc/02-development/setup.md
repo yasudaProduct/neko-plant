@@ -23,7 +23,7 @@ brew install supabase/tap/supabase
 npm ci
 ```
 
-`postinstall` で `prisma generate` が走り、Prisma Client が `src/generated/prisma` に生成されます（コミットしないファイルです）。
+`postinstall` で `prisma generate` が走り、Prisma Client が `src/generated/prisma` と、Cloudflare Workers 向けのビルドで使う `src/generated/prisma-workers` に生成されます（どちらもコミットしないファイルです）。
 
 ### 2. Supabase をローカル起動
 
@@ -158,7 +158,7 @@ npm run e2e      # E2E（要: seed:e2e 済み）
 | --- | --- |
 | RLS エラーが出る | anon key の形式が古い。`supabase status` の値に更新する |
 | Prisma の型が合わない | `npm run db:pull` で `schema.prisma` を DB に追従させる |
-| `@/generated/prisma/client` が見つからない | `npx prisma generate` で Prisma Client を作り直す |
+| `#prisma/client` が見つからない | `npx prisma generate` で Prisma Client を作り直す |
 | アプリを Docker（`compose.yml`）で動かすと DB に繋がらない | Docker のサービス名などローカル以外のホスト名には暗号化して繋ぐため。`DATABASE_URL` に `sslmode=disable` を付ける |
 | E2E がデータ不足で落ちる | `npm run seed:e2e` を実行する |
 | `supabase db reset` が失敗する | Docker が起動しているか、`supabase start` が完了しているか確認 |

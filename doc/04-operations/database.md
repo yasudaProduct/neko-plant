@@ -101,25 +101,60 @@ DB への接続をドライバ（`@prisma/adapter-pg` = node-postgres）に任�
 
 ### `schema.prisma` の generator / datasource
 
-モデル定義は `db pull` の生成物ですが、先頭の `generator` / `datasource` ブロックは `db pull` が中身を保つので、
-**この2つだけは手で管理します**。
+モデル定義は `db pull` の生成物ですが、先頭の `generator`（2つ）と `datasource` のブロックは `db pull` が中身を保つので、
+**ここだけは手で管理します**。
+
+generator は2つあり、`output` と `runtime` だけが違います。
+
+| generator | `runtime` | 出力先 | 使う場所 |
+| --- | --- | --- | --- |
+| `client` | 書かない（Node.js） | `src/generated/prisma` | Vercel、`next dev`、Vitest、E2E（シードと Playwright） |
+| `workers` | `cloudflare` | `src/generated/prisma-workers` | Cloudflare Workers 向けのビルドだけ（[Workers 向けのビルド](#workers-向けのビルド)） |
 
 | 設定 | 理由 |
 | --- | --- |
 | `provider = "prisma-client"` | Prisma 7 の generator（旧来の `prisma-client-js` は使わない） |
-| `output = "../src/generated/prisma"` | この generator は出力先の指定が必須 |
-| `moduleFormat = "cjs"` | 既定の ESM で出すと `import.meta` を含み、Playwright が `e2e/plant-page.test.ts`（`src/lib/prisma.ts` を読み込む）を読めない |
+| `output` | この generator は出力先の指定が必須 |
+| `moduleFormat = "cjs"` | 既定の ESM で出すと `import.meta` を含み、Playwright が `e2e/plant-page.test.ts`（`src/lib/prisma.ts` を読み込む）を読めない。`workers` も揃える |
+| `runtime = "cloudflare"`（`workers` だけ） | Workers で動く生成物になる。Wasm を `.wasm?module` で読み込むので、tsx・Playwright・webpack では読み込めない（[移行計画の P9](../05-backlog/cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)） |
 | datasource に `url` を書かない | Prisma 7 では接続先を `prisma.config.ts` に書く |
 | `schemas = ["auth", "public"]` | `auth.users` を参照するため。複数スキーマは Prisma 7 で正式機能になり、`previewFeatures` は不要 |
 
-**`db pull` はこの2つのブロックの中のコメントを消します。** 説明は `schema.prisma` に書かず、ここに書きます。
+**`db pull` はこれらのブロックの中のコメントを消します。** 説明は `schema.prisma` に書かず、ここに書きます。
+`db pull` は generator を2つとも残します（2026-12-22 に確かめた）。
 
 ### 生成されるクライアント
 
-- `prisma generate` の出力は `src/generated/prisma`。**コミットしない**（`.gitignore` 済み）。
-  `npm install` の `postinstall` と、Vercel の `vercel-build` で毎回作り直す
-- 型と `Prisma` 名前空間は **`@/generated/prisma/client` から import する**（`@prisma/client` からではない）
+- `prisma generate` は、2つの generator の生成物（`src/generated/prisma` と `src/generated/prisma-workers`）を両方作る。
+  どちらも**コミットしない**（`.gitignore` 済み）。`npm install` の `postinstall` と、Vercel の `vercel-build` で毎回作り直す
+- **生成物は `#prisma/client`（型・`Prisma` 名前空間・`PrismaClient`）と `#prisma/enums`（enum だけ）から import する。**
+  `package.json` の `imports` に書いた名前で、`src/generated/prisma` のファイルを指す。core の中も同じ。
+  `@prisma/client`・`@/generated/...`・相対パスでは読まない（ESLint のエラーになる）
+  - 理由: Workers 向けのビルドでは、この2つの名前だけを Workers 用の生成物に差し替える。パスで読むと差し替わらず、
+    Node.js 用の生成物（Wasm を base64 にした約 4.6 MB の JS を読み込む）も Worker に入る
+  - TypeScript・Vitest・tsx（E2E のシード）・Playwright・Next.js は `package.json` の `imports` をそのまま解決するので、別名の設定は要らない
 - ESLint と Vitest のカバレッジの対象からは外している
+
+### Workers 向けのビルド
+
+環境変数 `NEKO_BUILD_TARGET=workers` を渡してビルドすると、`next.config.ts` が次の2つを足します。
+渡さないビルド（Vercel・`next dev`・CI）は、この設定が無いときと同じです。
+
+- `turbopack.resolveAlias` で、`#prisma/client` と `#prisma/enums` を `src/generated/prisma-workers` に向ける
+- `outputFileTracingExcludes` で、node_modules の Wasm と `@vercel/og` をファイルの追跡から外す。Next.js 16.3 から、
+  Wasm を読み込む生成物（Workers 用）を使うと追跡が node_modules 全体を取り込み、OpenNext がその中の Wasm と `@vercel/og` を Worker に入れるため
+  （[移行計画の P9](../05-backlog/cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)）。
+  サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す
+
+この環境変数を渡すのは、OpenNext でビルドするスクリプトです（移行計画の 2-3 で足す）。それまでは、確かめるときだけ手で渡します。
+
+```bash
+NEKO_BUILD_TARGET=workers npx next build
+```
+
+サーバーのバンドルが読む Prisma のランタイムが `@prisma/client-<ハッシュ>/runtime/wasm-compiler-edge` だけになり、
+Node.js 用の `runtime/client` と `runtime/query_compiler_fast_bg.postgresql.wasm-base64.js` を読まなければ差し替わっています。
+このビルドで出る `The file pattern ... matches ... files` の警告は、上の追跡の不具合によるもので、想定どおりです。
 
 ### CLI の設定（`prisma.config.ts`）
 
@@ -204,7 +239,8 @@ supabase migration repair --status reverted <タイムスタンプ>  # 未適用
 | マスタデータを `seeds/` に置いたのに本番に入っていない | `seeds/*.sql` は**ローカルの `db reset` 専用**でリモートに届かない（`supabase db push` はマイグレーションのみ）。参照整合が必要なマスタはマイグレーションへ移す |
 | 式インデックスが `schema.prisma` に出てこない | 正常。Prisma は式インデックスを表現できず doc コメントだけが付く。`prisma migrate` を使うと消えるので使わない |
 | `npx prisma db pull` が接続先が無いと言って失敗する | Prisma 7 の CLI は `.env` を読まない。`npm run db:pull` を使う |
-| `@/generated/prisma/client` が見つからない | 生成物はコミットしていない。`npm install`（postinstall）か `npx prisma generate` で作る |
+| `#prisma/client` が見つからない | 生成物はコミットしていない。`npm install`（postinstall）か `npx prisma generate` で作る |
+| ESLint が `generated/prisma` の import をエラーにする | 生成物は `#prisma/client`（enum だけなら `#prisma/enums`）から import する。理由は [生成されるクライアント](#生成されるクライアント) |
 | `db pull` の後、`schema.prisma` の generator / datasource に書いたコメントが消える | 仕様。説明は [Prisma の構成](#prisma-の構成) に書く |
 
 ## マスタデータの置き場

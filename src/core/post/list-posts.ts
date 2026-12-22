@@ -1,4 +1,4 @@
-import type { Prisma } from "../../generated/prisma/client";
+import type { Prisma } from "#prisma/client";
 import type { Actor } from "../actor";
 import { countCoexistence } from "../coexistence/count-coexistence";
 import type { Db } from "../db";

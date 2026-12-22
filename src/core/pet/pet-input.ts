@@ -1,6 +1,6 @@
 // 猫の追加（add-pet.ts）と編集（update-pet.ts）で共通の、入力の確かめ方
 import { z } from "zod";
-import { sex } from "../../generated/prisma/enums";
+import { sex } from "#prisma/enums";
 import type { Db } from "../db";
 import { isId } from "../id";
 import { MAX_PET_NAME_LENGTH } from "./limits";

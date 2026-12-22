@@ -43,7 +43,9 @@ yarn-error.log*
 next-env.d.ts
 
 # Prisma Client（prisma generate の生成物。npm install の postinstall とビルドで作り直す）
+# prisma-workers は Cloudflare Workers 向けのビルドで使う生成物
 /src/generated/prisma
+/src/generated/prisma-workers
 
 # Playwright
 node_modules/

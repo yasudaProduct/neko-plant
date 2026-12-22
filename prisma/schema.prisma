@@ -4,6 +4,13 @@ generator client {
   moduleFormat = "cjs"
 }
 
+generator workers {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma-workers"
+  moduleFormat = "cjs"
+  runtime      = "cloudflare"
+}
+
 datasource db {
   provider = "postgresql"
   schemas  = ["auth", "public"]

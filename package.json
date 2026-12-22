@@ -2,6 +2,10 @@
   "name": "neko-plant",
   "version": "0.1.0",
   "private": true,
+  "imports": {
+    "#prisma/client": "./src/generated/prisma/client.ts",
+    "#prisma/enums": "./src/generated/prisma/enums.ts"
+  },
   "scripts": {
     "debug": "NODE_OPTIONS='--inspect' next dev",
     "dev": "next dev --turbopack",

@@ -9,6 +9,7 @@
 | `npm run build` | プロダクションビルド |
 | `npm run start` | ビルド済みアプリを起動 |
 | `npm run vercel-build` | `prisma generate` + ビルド（Vercel が使う） |
+| `NEKO_BUILD_TARGET=workers npx next build` | Cloudflare Workers 向けの設定でビルドする。Prisma の生成物が差し替わるかを確かめるときに使う（[database.md](../04-operations/database.md#workers-向けのビルド)） |
 | `npm run lint` | ESLint（`src` が対象。設定は `eslint.config.mjs`） |
 
 ## テスト
@@ -39,7 +40,7 @@
 | `supabase db diff -f <名前>` | ローカルDBの変更から差分マイグレーションを生成 |
 | `supabase db diff --schema storage,auth,public -f <名前>` | storage/auth を含めて差分を出す |
 | `npm run db:pull` | DB → `schema.prisma` 同期 + Prisma Client 再生成 |
-| `npx prisma generate` | Prisma Client だけを `src/generated/prisma` に作り直す（`npm install` の postinstall でも走る） |
+| `npx prisma generate` | Prisma Client だけを作り直す（`src/generated/prisma` と、Workers 向けのビルドで使う `src/generated/prisma-workers`。`npm install` の postinstall でも走る） |
 
 **`prisma db push` / `prisma migrate` は使いません。** `npx prisma db pull` を直接実行せず、`.env.local` を読み込む `npm run db:pull` を使います。
 理由と手順は [../04-operations/database.md](../04-operations/database.md) を参照してください。

@@ -15,6 +15,35 @@ function isLocalSupabase(): boolean {
   }
 }
 
+/**
+ * Cloudflare Workers（OpenNext）向けのビルドか。Workers 向けにビルドするスクリプトで `NEKO_BUILD_TARGET=workers` を渡す。
+ * Vercel・`next dev`・CI のビルドでは false なので、下の設定は足されない。
+ */
+const isWorkersBuild = process.env.NEKO_BUILD_TARGET === "workers";
+
+/**
+ * Workers 向けのビルドだけで使う設定（doc/04-operations/database.md#prisma-の構成）。
+ *
+ * - Prisma の生成物を、Workers 用（schema.prisma の `generator workers`）に差し替える。
+ *   アプリは生成物を必ず `#prisma/client` と `#prisma/enums`（package.json の imports）から読むので、この2つで全部が差し替わる。
+ *   Node.js 用の生成物は Wasm を base64 にした約 4.6 MB の JS を読み込むので、Worker に入れない。
+ * - ファイルの追跡から、node_modules の Wasm と OG 画像のライブラリ（@vercel/og）を外す。
+ *   Next.js 16.3 から、Turbopack が Wasm を読み込む処理をアプリと一緒にバンドルするようになり、Wasm を読み込む生成物
+ *   （Workers 用）を使うと、追跡が node_modules 全体を取り込む。OpenNext は追跡に入った Wasm と @vercel/og を Worker に入れるので、
+ *   外さないと Worker が上限の 64 MiB に近づく（PoC では 58.2 MiB）。サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す
+ */
+const workersBuildConfig: NextConfig = {
+  turbopack: {
+    resolveAlias: {
+      "#prisma/client": "./src/generated/prisma-workers/client.ts",
+      "#prisma/enums": "./src/generated/prisma-workers/enums.ts",
+    },
+  },
+  outputFileTracingExcludes: {
+    "*": ["node_modules/**/*.wasm", "node_modules/next/dist/compiled/@vercel/og/**"],
+  },
+};
+
 const nextConfig: NextConfig = {
   // next dev がリポジトリの直下に AGENTS.md を作るのを止める。
   // エージェント向けの決まりごとは CLAUDE.md と doc/ で管理している
@@ -58,6 +87,7 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  ...(isWorkersBuild ? workersBuildConfig : {}),
   experimental: {
     // next dev が AGENTS.md に Next.js の更新を促す指示を書き込むのを止める
     agentUpgrade: false,

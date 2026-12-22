@@ -65,7 +65,7 @@
     "dotenv-cli": "^8.0.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.2",
-    "jsdom": "^26.0.0",
+    "jsdom": "^31.3.0",
     "postcss": "^8.5.18",
     "prisma": "7.10.1",
     "supabase": "^2.15.8",

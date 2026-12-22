@@ -76,6 +76,11 @@ devDependencies 側の high 以上は CI のゲート対象外のため、`npm a
 ESLint 9 は 2026-07 にサポートが終わっているが、eslint-config-next 16 に入っているプラグイン（eslint-plugin-react・import・jsx-a11y）が 10 に対応していないため、9 のままにしている。
 対応したら 10 に上げる（`npm view eslint-plugin-react peerDependencies` などで確かめる）。
 
+2026-12-22 には `--omit=dev` なしで 4 件（critical 1・high 2・moderate 1）が出た。
+high の 2 件は、jsdom 26 が使う `parse5` 7.2.1（GHSA-wp8c-jm64-5g84。細工した HTML を読ませると止まる）と、それを使う jsdom 自体。
+jsdom 26 は parse5 7 系しか使えないので、jsdom を 31 に上げて parse5 を修正版の 8.1.1 にした。
+jsdom 30 以降は Node.js 22.22.2 以上が要る（[Node.js のバージョン](#nodejs-のバージョン) の 22.23.4 は満たす）。
+
 #### devDependencies を更新するときの npm のバグ
 
 npm 10（Node 22 同梱の 10.9.9 まで）で Vitest 4 を入れようとすると、`npm install` が

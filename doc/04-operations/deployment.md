@@ -218,6 +218,9 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 - `workers.dev` のアドレスとプレビュー URL は無効にしてある（`workers_dev: false`・`preview_urls: false`）。Access を通らずに入れる入口を作らないため
 - Access は `cf.neko-and-plant.com` のホスト名で守る。アカウントの Workers をまとめて Access で守る設定は使わない。
   OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker（`open-next-cache-populate`）まで止まるため
+- **アカウントの workers.dev のサブドメインは登録しておく。** 補助の Worker は、デプロイのあいだだけ
+  `open-next-cache-populate.<サブドメイン>.workers.dev` で動く（wrangler のリモートの開発セッション。`wrangler.jsonc` は読まないので、
+  上の `workers_dev: false` は効かない）。サブドメインが無いと、Workers Builds のデプロイがキャッシュの書き込みで失敗する
 
 ### 設定ファイル
 

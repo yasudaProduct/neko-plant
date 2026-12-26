@@ -536,7 +536,8 @@ Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）
    - Zero Trust（Free）で、`cf.neko-and-plant.com` のホスト名を守る self-hosted のアプリを作り、許可するのは自分のアカウントだけにする。
      手順は 2026-12-26 に送った。**最初のデプロイの前に済ませる**
    - アカウントの Workers をまとめて Access で守る設定は使わない。OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker
-     （`open-next-cache-populate`）まで止まるため
+     （`open-next-cache-populate`）まで止まるため。補助の Worker はアカウントの workers.dev のサブドメインの上で動くので、
+     サブドメインは登録しておく（[deployment.md](../04-operations/deployment.md#公開先)）
    - `workers.dev` のアドレスとプレビュー URL は `wrangler.jsonc` で無効にした（2-3）。Access を通らずに入れる入口を作らないため
 
 #### 2-2. リソースの作成

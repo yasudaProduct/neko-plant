@@ -146,7 +146,10 @@ generator は2つあり、`output` と `runtime` だけが違います。
   （[移行計画の P9](../05-backlog/cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)）。
   サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す
 
-この環境変数を渡すのは、OpenNext でビルドするスクリプトです（移行計画の 2-3 で足す）。それまでは、確かめるときだけ手で渡します。
+この環境変数は、`open-next.config.ts` の `buildCommand`（`NEKO_BUILD_TARGET=workers npm run build`）で渡しています。
+`npx opennextjs-cloudflare build`（`npm run preview` と Workers Builds が実行する）は、Next.js のビルドにこのコマンドを使うので、
+スクリプトの側で渡す必要はありません。**`buildCommand` を消すと、Worker の上で最初のクエリが失敗します**（Node.js 用の生成物が入るため）。
+Next.js のビルドだけを確かめるときは、手で渡します。
 
 ```bash
 NEKO_BUILD_TARGET=workers npx next build
@@ -155,6 +158,8 @@ NEKO_BUILD_TARGET=workers npx next build
 サーバーのバンドルが読む Prisma のランタイムが `@prisma/client-<ハッシュ>/runtime/wasm-compiler-edge` だけになり、
 Node.js 用の `runtime/client` と `runtime/query_compiler_fast_bg.postgresql.wasm-base64.js` を読まなければ差し替わっています。
 このビルドで出る `The file pattern ... matches ... files` の警告は、上の追跡の不具合によるもので、想定どおりです。
+OpenNext でビルドしたあとは、`npx wrangler deploy --dry-run --outdir <出力先>` で Worker を束ねると、
+大きさ（`Total Upload`）と、Worker が読む Prisma のランタイム（ソースマップに `wasm-compiler-edge` だけが出る）を確かめられます。
 
 ### CLI の設定（`prisma.config.ts`）
 
@@ -182,6 +187,43 @@ Prisma 7 は node-postgres に任せるため、解釈と既定値が変わり�
 - 証明書まで検証するには `sslmode=verify-full` と Supabase の CA 証明書が要ります。今は入れていません
 - Docker のサービス名（`compose.yml` で使う `supabase_network_neko-plant` 内のホスト名など）でローカルの DB に繋ぐときは、
   ローカルと判定できないので `DATABASE_URL` に `sslmode=disable` を付けてください
+
+### Cloudflare Workers での接続
+
+`getPrisma()` は、動いている場所で接続の作り方を変えます。DB への接続は、必ず `getPrisma()` を通します
+（[core.md](../03-architecture/core.md)）。
+
+| 動いている場所 | 接続先 | クライアント |
+| --- | --- | --- |
+| Node.js（Vercel・`next dev`・ビルド時の sitemap の事前生成・Vitest・tsx・Playwright） | `DATABASE_URL`（`pgPoolOptions` を通す） | プロセスで1つだけ作って使い回す |
+| Cloudflare Workers（`navigator.userAgent` が `Cloudflare-Workers`） | Hyperdrive（バインディング `HYPERDRIVE`） | **リクエストごとに作る** |
+
+- **Workers ではリクエストごとに作ります。** Workers は、あるリクエストで開いた接続を別のリクエストで使えません
+  （使うとエラーになる）。キーは OpenNext の `getCloudflareContext()` が返す `ctx`（Workers の ExecutionContext）で、
+  1つのリクエストの中では middleware・RSC・Server Action をまたいで同じオブジェクトです（移行計画の Phase 0 で確かめた）。
+  Hyperdrive が DB への接続を保っているので、クライアントを作り直しても DB への接続は増えません
+- **Workers でリクエストの外（モジュールの読み込み時など）から呼ぶと、エラーになります。** Node.js 用のシングルトンに逃がすと、
+  接続をリクエストをまたいで使い回して壊れるため、`getCloudflareContext()` のエラーをそのまま投げます。
+  DB を読む処理は、リクエストの中（ページ・Server Action・Route Handler の中）で `getPrisma()` を呼んでください
+- Hyperdrive の接続文字列は、`pgPoolOptions` を通さずにそのまま渡します。`pgPoolOptions` は Supavisor に直接つなぐときの TLS を
+  Prisma 6 に揃えるためのものです。DB との間の TLS は Hyperdrive が張ります
+- node-postgres のプールの設定は、`max: 5`（1つのリクエストで同時に開く接続の上限。Worker が同時に開けるソケットは 6 本まで）と、
+  `connectionTimeoutMillis: 5000`（Node.js の経路と同じ）。接続はリクエストの中では使い回します。OpenNext のドキュメントの例は、
+  接続をリクエストをまたいで使い回さないために `maxUses: 1`（接続を1回で捨てる）を付けています。ここではプールそのものをリクエストごとに作るので付けません
+- `omit`（auth.users の秘匿列の既定除外）とログの設定は、2つの経路で同じです
+
+Hyperdrive の設定（Cloudflare のダッシュボードで作成。ID は `wrangler.jsonc`）:
+
+| 項目 | 値 | 理由 |
+| --- | --- | --- |
+| 接続先 | Supabase の**直接接続**（`db.<プロジェクト>.supabase.co:5432`、ユーザー `postgres`） | Hyperdrive 自身が接続をまとめるので、Supavisor（6543）を挟まない。直接接続のホストは IPv6 だけだが、Hyperdrive は繋がる（作成時の接続確認が通った） |
+| クエリのキャッシュ | 無効 | 投稿・いいねの直後に古い結果を返さないため |
+| 最大接続数 | 10 | Supabase の Free（Nano）の直接接続の上限は 60。Vercel の経路（Supavisor）と移行期間中は併用する |
+
+手元では、`wrangler.jsonc` の `localConnectionString` でローカルの Supabase（`127.0.0.1:54322`）に繋ぎます（`npm run preview`）。
+
+**DB のパスワードを変えるときは、Hyperdrive の設定も更新します。** Hyperdrive は作成時の接続文字列（パスワードを含む）を持っているので、
+Vercel の `DATABASE_URL` / `DIRECT_URL` と GitHub の `SUPABASE_DB_PASSWORD` だけを変えると、Workers から繋がらなくなります。
 
 ### Prisma を更新するとき
 

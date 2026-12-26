@@ -226,7 +226,7 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 | `wrangler.jsonc` | Worker の名前・公開先・互換日付とバインディング（下の表）。`keep_vars: true` で、ダッシュボードで登録した変数をデプロイで消さない |
 | `open-next.config.ts` | キャッシュの置き場（R2 + D1 + メモリのキュー）と、Next.js のビルドコマンド（`NEKO_BUILD_TARGET=workers` を渡す。[database.md](./database.md#workers-向けのビルド)） |
 | `public/_headers` | 静的ファイルのヘッダ。静的ファイルは Worker を通らずに返るので、`next.config.ts` の `headers()` が効かない。**同じセキュリティヘッダをここにも書いている**ので、片方を変えたらもう片方も合わせる。`/_next/static/*` は1年キャッシュする |
-| `cloudflare-env.d.ts` | バインディングの型。`npm run cf-typegen` で作り直してコミットする。Workers の実行環境の型は入れない（Next.js が使う DOM・Node.js の型とぶつかるため）ので、バインディングの型は名前だけが効き、中身は `any` になる。手元の `.env` も読まない |
+| `cloudflare-env.d.ts` | バインディングの型。`npm run cf-typegen` で作り直してコミットする（ビルドの出力の有無で結果が変わらないように、先に `.open-next/` を消す）。Workers の実行環境の型は入れない（Next.js が使う DOM・Node.js の型とぶつかるため）ので、バインディングの型は名前だけが効き、中身は `any` になる。手元の `.env` も読まない |
 | `.node-version` | Workers Builds の Node.js（CI と同じ） |
 
 | バインディング | 中身 | 使い道 |

@@ -16,7 +16,7 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  // 公開先は検証用のサブドメインだけにする。Cloudflare Access で自分だけが入れるようにしてある（本番の DB を使うため）。
+  // 公開先は検証用のサブドメインだけにする。Cloudflare Access で自分だけが入れるようにする（本番の DB を使うため。最初のデプロイの前に設定する）。
   // 本番の切り替え（移行計画の Phase 4）で neko-and-plant.com に変える
   "routes": [
     {

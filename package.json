@@ -24,7 +24,7 @@
     "seed:e2e:ci": "tsx scripts/e2e-seed.ts",
     "db:pull": "dotenv -e .env.local -- prisma db pull && prisma generate",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "cf-typegen": "CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types --env-interface CloudflareEnv --include-runtime=false cloudflare-env.d.ts"
+    "cf-typegen": "rm -rf .open-next && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types --env-interface CloudflareEnv --include-runtime=false cloudflare-env.d.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",

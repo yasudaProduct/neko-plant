@@ -5,6 +5,7 @@
 | 対象 | ホスティング | デプロイ契機 |
 | --- | --- | --- |
 | アプリ | Vercel | Vercel の Git 連携 |
+| アプリ（移行中の検証用） | Cloudflare Workers（`cf.neko-and-plant.com`、Cloudflare Access の内側） | Workers Builds（移行計画の 2-4 で設定する）。[下の節](#cloudflare-workers移行中) |
 | データベース | Supabase（本番プロジェクトのみ） | main へのマージで GitHub Actions が `supabase db push` |
 
 アプリと DB の反映経路が**別々**である点に注意してください。
@@ -25,8 +26,9 @@ Vercel のビルドは Workers 用の生成物（`prisma-workers`）を使いま
 | ローカル | [setup.md](../02-development/setup.md) の推奨値 | 22.23.4 |
 | Docker | `dockerfile` の `FROM` | `node:22.23.4-alpine` |
 | Vercel | プロジェクト設定の Node.js Version（`package.json` に `engines` はない） | メジャーのみ選べる。パッチは Vercel が自動で配布する |
+| Cloudflare（Workers Builds） | `.node-version` | 22.23.4 |
 
-Node.js のセキュリティリリースが出たら、上の3か所（CI・setup.md・dockerfile）をまとめて上げる。
+Node.js のセキュリティリリースが出たら、上の4か所（CI・setup.md・dockerfile・`.node-version`）をまとめて上げる。
 Vercel はメジャーしか選べないので、デプロイのビルドログか `process.version` で実際のパッチ版を確認する。
 22.23.4 未満は Brotli デコーダの脆弱性（CVE-2026-111497）の対象。
 
@@ -68,6 +70,12 @@ Vercel はメジャーしか選べないので、デプロイのビルドログ�
 どちらもアプリの実行時には載りません（本番のビルドで、Next.js が実行時に要るとしたファイルに入っていない）。
 Prisma を更新したら `npm ls effect mysql2` を見て、Prisma 側が修正版を使うようになっていれば、`overrides` のその項目を外します。
 同じ理由で本番スコープに入った `cross-spawn`（GHSA-ghv9-86vm-4v8m ほか。Windows のみが対象）は、lockfile 上で修正版の 7.1.2 に上げています。
+
+`overrides` の `terser`（`5.51.4`）は、OpenNext のために置いています。`@opennextjs/cloudflare@1.21.2` が使う `@node-minify/terser@10.5.0` が
+`terser@5.46.0` に固定していて、moderate の脆弱性（GHSA-6jpm-p5cq-9q44。入力のソースマップの `sourcesContent` が出力に漏れる。`<5.51.3` が対象）に当たるためです。
+`@opennextjs/cloudflare` はアプリが `getCloudflareContext` を読むので dependencies に置いていて、本番スコープで監査されます。
+Cloudflare 向けのビルドは minify をしない（OpenNext が切っている）ので、terser は実際には動きません。
+OpenNext を更新したら `npm ls terser` を見て、修正版を使うようになっていれば、`overrides` のこの項目を外します。
 
 devDependencies 側の high 以上は CI のゲート対象外のため、`npm audit`（`--omit=dev` なし）で時々確認する。
 2026-10 に Vitest 4.1.12 へ更新し（`tinypool` への依存がなくなり、`@vitest/mocker` も修正版になる）、
@@ -197,6 +205,69 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 | `NEXT_PUBLIC_GOOGLE_ANALYTICS_ID` | GA4 |
 | `GOOGLE_SITE_VERIFICATION` | Search Console の所有権確認 |
 | `ERROR_WEBHOOK_URL` | サーバーエラーの通知先 |
+
+## Cloudflare Workers（移行中）
+
+[移行計画](../05-backlog/cloudflare-migration-plan.md)の Phase 2〜3 の間、Vercel の本番はそのままにして、
+同じアプリを Cloudflare Workers（OpenNext）でも動かして確かめます。本番の切り替えは移行計画の Phase 4 です。
+
+### 公開先
+
+- Worker `neko-plant` は、`cf.neko-and-plant.com`（`wrangler.jsonc` の `routes` のカスタムドメイン）だけで公開する。
+  **Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。最初のデプロイの前に設定する
+- `workers.dev` のアドレスとプレビュー URL は無効にしてある（`workers_dev: false`・`preview_urls: false`）。Access を通らずに入れる入口を作らないため
+- Access は `cf.neko-and-plant.com` のホスト名で守る。アカウントの Workers をまとめて Access で守る設定は使わない。
+  OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker（`open-next-cache-populate`）まで止まるため
+- **アカウントの workers.dev のサブドメインは登録しておく。** 補助の Worker は、デプロイのあいだだけ
+  `open-next-cache-populate.<サブドメイン>.workers.dev` で動く（wrangler のリモートの開発セッション。`wrangler.jsonc` は読まないので、
+  上の `workers_dev: false` は効かない）。サブドメインが無いと、Workers Builds のデプロイがキャッシュの書き込みで失敗する
+
+### 設定ファイル
+
+| ファイル | 中身 |
+| --- | --- |
+| `wrangler.jsonc` | Worker の名前・公開先・互換日付とバインディング（下の表）。`keep_vars: true` で、ダッシュボードで登録した変数をデプロイで消さない |
+| `open-next.config.ts` | キャッシュの置き場（R2 + D1 + メモリのキュー）と、Next.js のビルドコマンド（`NEKO_BUILD_TARGET=workers` を渡す。[database.md](./database.md#workers-向けのビルド)） |
+| `public/_headers` | 静的ファイルのヘッダ。静的ファイルは Worker を通らずに返るので、`next.config.ts` の `headers()` が効かない。**同じセキュリティヘッダをここにも書いている**ので、片方を変えたらもう片方も合わせる。`/_next/static/*` は1年キャッシュする |
+| `cloudflare-env.d.ts` | バインディングの型。`npm run cf-typegen` で作り直してコミットする（ビルドの出力の有無で結果が変わらないように、先に `.open-next/` を消す）。Workers の実行環境の型は入れない（Next.js が使う DOM・Node.js の型とぶつかるため）ので、バインディングの型は名前だけが効き、中身は `any` になる。手元の `.env` も読まない |
+| `.node-version` | Workers Builds の Node.js（CI と同じ） |
+
+| バインディング | 中身 | 使い道 |
+| --- | --- | --- |
+| `NEXT_INC_CACHE_R2_BUCKET` | R2 `neko-plant-opennext-cache` | Next.js のキャッシュ（Notion のお知らせの `unstable_cache` と sitemap の ISR）。写真は今までどおり Supabase Storage |
+| `NEXT_TAG_CACHE_D1` | D1 `neko-plant-tag-cache` | `revalidatePath` でキャッシュを捨てた記録（`revalidations` テーブル。OpenNext のデプロイが作る） |
+| `HYPERDRIVE` | Hyperdrive `neko-plant-db` | DB への接続（[database.md](./database.md#cloudflare-workers-での接続)） |
+| `IMAGES` | Cloudflare Images | `next/image` の最適化 |
+| `WORKER_SELF_REFERENCE` | この Worker 自身 | キャッシュの作り直しで自分を呼ぶ |
+| `ASSETS` | 静的ファイル | OpenNext が使う |
+
+キューは OpenNext のメモリのキューにしています。時間で古くなった sitemap を作り直すときの重複を、Worker のインスタンスの中でしか除きませんが、
+sitemap へのアクセスは少ないので困りません。Durable Objects を使うキューは、キャッシュを使う箇所が増えたら検討します。
+
+### 環境変数
+
+- `NEXT_PUBLIC_*` はビルドのときに JS に埋め込まれるので、Workers Builds のビルドの変数に置く。sitemap の事前生成で DB を読むので、`DATABASE_URL` もビルドの変数に要る
+- 実行時に読む変数とシークレットは、Worker の設定（ダッシュボード）に置く。置き分けは移行計画の [5. 環境変数](../05-backlog/cloudflare-migration-plan.md#5-環境変数の置き場)
+- **手元から `opennextjs-cloudflare deploy` / `upload` をしない。** OpenNext は `.env`・`.env.local`・`.env.production` などの中身を Worker に埋め込む
+  （実行時の変数が優先され、無い変数だけ使われる）。手元から出すと `.env.local` の値が Worker に入るので、デプロイは Workers Builds だけで行う。
+  このため `package.json` には `deploy` / `upload` のスクリプトを置いていない
+
+### 手元で動かす
+
+```bash
+npx supabase start       # DB はローカルの Supabase に繋ぐ（wrangler.jsonc の localConnectionString）
+npm run preview          # Workers 向けにビルドして、http://localhost:8787 で動かす
+```
+
+- 環境変数は `.env.local` が使われる（上のとおり Worker に埋め込まれる。手元だけなので問題ない）
+- R2・D1・Images は手元の模擬（`.wrangler/` に保存）で動く
+- 本番のビルドなので、開発用のログイン（`/signin/dev`）は使えない。ログインが要る画面を手で確かめるときは、`next dev` でログインしてできた
+  Cookie を使う（`localhost` の Cookie はポートをまたいで送られる）
+
+### 分かっていること
+
+- `next/image` の最適化の応答には、元の画像の `Cache-Control` に `immutable` があるときしか `Cache-Control` が付かない（OpenNext の作り）。
+  Supabase Storage の画像には付かないので、同じ画像でも毎回変換が走る。応答時間とキャッシュの要否は、移行計画の Phase 3 で確かめる
 
 ## 関連ドキュメント
 

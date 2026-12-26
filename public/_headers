@@ -1,0 +1,14 @@
+# Cloudflare Workers（OpenNext）で静的ファイルに付けるヘッダ。Vercel では使わない（ファイルとして配信されるだけ）。
+# 静的ファイルは Worker を通らずに返るので、next.config.ts の headers() が効かない。
+# 同じセキュリティヘッダをここにも書く。next.config.ts の headers() を変えたら、ここも合わせる
+
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# ビルドごとに名前が変わるファイルなので、ずっとキャッシュしてよい（Next.js の既定と同じ）
+/_next/static/*
+  Cache-Control: public,max-age=31536000,immutable

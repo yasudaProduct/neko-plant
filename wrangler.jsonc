@@ -1,0 +1,70 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Cloudflare Workers（OpenNext）で動かすときの設定。Vercel のビルドには関係しない。
+  // 構成と運用は doc/04-operations/deployment.md、決めた経緯は doc/05-backlog/cloudflare-migration-plan.md の Phase 2
+  "name": "neko-plant",
+  "main": ".open-next/worker.js",
+  // 手元の workerd（wrangler 4.177.0 に入っている 1.20261217.1）が対応する一番新しい日付。上げるときは wrangler も上げる
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    // Node.js の API（process.env・Buffer・node:async_hooks など）を使えるようにする。OpenNext に必須
+    "nodejs_compat",
+    // Worker からの fetch を、同じゾーン宛てでもインターネット経由で送る（OpenNext の推奨）
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // 公開先は検証用のサブドメインだけにする。Cloudflare Access で自分だけが入れるようにする（本番の DB を使うため。最初のデプロイの前に設定する）。
+  // 本番の切り替え（移行計画の Phase 4）で neko-and-plant.com に変える
+  "routes": [
+    {
+      "pattern": "cf.neko-and-plant.com",
+      "custom_domain": true
+    }
+  ],
+  // workers.dev のアドレスと、バージョンごとのプレビュー URL は使わない。Access を通らずに入れる入口を作らないため
+  "workers_dev": false,
+  "preview_urls": false,
+  // 実行時の変数とシークレットはダッシュボードで登録する（値をリポジトリに置かない）。デプロイで消えないようにする
+  "keep_vars": true,
+  "services": [
+    {
+      // OpenNext がキャッシュの再生成で自分自身を呼ぶのに使う
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "neko-plant"
+    }
+  ],
+  "r2_buckets": [
+    {
+      // Next.js のキャッシュ（unstable_cache と sitemap の ISR）の置き場
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "neko-plant-opennext-cache"
+    }
+  ],
+  "d1_databases": [
+    {
+      // revalidatePath でキャッシュを捨てた記録の置き場
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "neko-plant-tag-cache",
+      "database_id": "2c5d420f-c219-42c3-8817-d4c3e136dc10"
+    }
+  ],
+  "hyperdrive": [
+    {
+      // DB への接続。Supabase の直接接続（5432）に向け、クエリのキャッシュは無効、接続数の上限は 10 にしてある
+      "binding": "HYPERDRIVE",
+      "id": "56d16872da4346d59e85598e07145973",
+      // 手元で動かすとき（npm run preview）は、ローカルの Supabase（supabase start）に繋ぐ
+      "localConnectionString": "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+    }
+  ],
+  "images": {
+    // next/image の最適化に使う（Cloudflare Images）
+    "binding": "IMAGES"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

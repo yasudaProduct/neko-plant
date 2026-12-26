@@ -173,7 +173,7 @@ Server Actions は「ログインの確認 → core の呼び出し → `revalid
 
 | 関数 | 置き場 | 役割 |
 | --- | --- | --- |
-| `getPrisma()` | `src/lib/prisma.ts` | core に渡す db を返す。web（と E2E のシード・テスト）が DB に接続する経路はこれだけ（シングルトンそのものは export しない）。今は Node.js のシングルトンを返すだけ。Workers の経路は移行計画の 2-3 で足す |
+| `getPrisma()` | `src/lib/prisma.ts` | core に渡す db を返す。web（と E2E のシード・テスト）が DB に接続する経路はこれだけ（クライアントそのものは export しない）。Node.js ではシングルトンを、Cloudflare Workers ではリクエストごとに Hyperdrive に繋ぐクライアントを返す。Workers ではリクエストの外から呼ぶとエラーになる（[database.md](../04-operations/database.md#cloudflare-workers-での接続)） |
 | `getActor()` | `src/lib/core-adapter.ts` | `supabase.auth.getUser()` でログインを確かめ、`Actor` を返す。未ログインなら `null` |
 | `toActionResult(error)` | `src/lib/core-adapter.ts` | core のエラーを `ActionResult` の失敗に変える。コードとメッセージはそのまま使う |
 

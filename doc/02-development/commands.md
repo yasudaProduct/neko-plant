@@ -9,7 +9,9 @@
 | `npm run build` | プロダクションビルド |
 | `npm run start` | ビルド済みアプリを起動 |
 | `npm run vercel-build` | `prisma generate` + ビルド（Vercel が使う） |
-| `NEKO_BUILD_TARGET=workers npx next build` | Cloudflare Workers 向けの設定でビルドする。Prisma の生成物が差し替わるかを確かめるときに使う（[database.md](../04-operations/database.md#workers-向けのビルド)） |
+| `NEKO_BUILD_TARGET=workers npx next build` | Cloudflare Workers 向けの設定で Next.js のビルドだけを行う。Prisma の生成物が差し替わるかを確かめるときに使う（[database.md](../04-operations/database.md#workers-向けのビルド)） |
+| `npm run preview` | OpenNext で Workers 向けにビルドし、手元の Workers（`wrangler dev`、:8787）で動かす。DB はローカルの Supabase（`supabase start`）に繋ぐ（[deployment.md](../04-operations/deployment.md#cloudflare-workers移行中)） |
+| `npm run cf-typegen` | `wrangler.jsonc` のバインディングの型（`cloudflare-env.d.ts`）を作り直す。`wrangler.jsonc` のバインディングを変えたら実行してコミットする。先にビルドの出力（`.open-next/`）を消す。ビルドの出力があると、自分自身を呼ぶバインディング（`WORKER_SELF_REFERENCE`）の型が `.open-next/worker` を読む形に変わり、ビルドしていない CI と結果が変わるため |
 | `npm run lint` | ESLint（`src` が対象。設定は `eslint.config.mjs`） |
 
 ## テスト

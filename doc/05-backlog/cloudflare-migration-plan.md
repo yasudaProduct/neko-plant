@@ -150,7 +150,7 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 > **結果: 2026-12-12 に PoC を行い、Go の条件をすべて満たしたので移行を進めます。** 結果は「[Phase 0 の結果](#phase-0-の結果2026-12-12)」に、
 > Prisma の生成物の分け方（P9）は「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」にまとめています。
 > P9 は、翌日（2026-12-13）の Next.js 16 の調査で当初の案B が成り立たないと分かり、差し替え案に変えました。
-> P3・P4・P5 は、ダッシュボードで確かめる項目が残っています。
+> P4・P5 は、2026-12-26 にダッシュボードで確かめました（下の表）。P3 のプランと月額は、まだ確かめていません。
 
 本番には何も変更を加えません。結果次第で、移行するかどうかをここで判断します。
 
@@ -198,8 +198,8 @@ PoC は、Next.js 15.5.29（[#137](https://github.com/yasudaProduct/neko-plant/p
 | P1 | **Workers Paid が必要**。無料プランは CPU 時間が1リクエスト 10 ms までで、SSR は収まらない。Worker のサイズの上限は、2026-09 に圧縮後の上限（無料 3 MB / 有料 10 MB）が無くなり、**非圧縮の 64 MiB だけ**になった。グローバルスコープの実行（起動）は **1 秒以内**、メモリは 128 MB、CPU 時間は有料プランで既定 30 秒（最大 5 分）。応答ヘッダーを待っている外向きの接続は**同時に 6 本まで**（DB へのソケットも、接続を確立している間は数える）。リクエストボディの上限は Workers ではなくゾーンのプランで決まり、Free / Pro で 100 MB |
 | P2 | Workers Paid は月 $5 で、1,000 万リクエストと CPU 時間 3,000 万ミリ秒を含む。静的アセットへのリクエストは無料。Images は**ユニークな変換が月 5,000 件まで無料**で、超えると 1,000 件ごとに $0.50（Images Paid）。元画像と変換パラメータの組み合わせを月に1回と数え、`format` と `quality` の違いは数えない。無料のまま 5,000 件を超えると、新しい変換はエラー（9422）になる。Hyperdrive は無料プランでも使え（1日 10 万クエリまで）、有料プランではクエリ数の上限も追加料金もない |
 | P3 | **Vercel の Function は既に東京（`hnd1`）で動いている**（本番の `x-vercel-id` ヘッダーで確認）。上の表の「`iad1` のままなら移行で速くなる」は当てはまらない。プランと月額はダッシュボードで確かめる |
-| P4 | **`neko-and-plant.com` は既に Cloudflare のプロキシを通っている**（`cf-ray` ヘッダーがあり、名前が Cloudflare のアドレスに解決される）。ネームサーバー、レコードの一覧、SSL/TLS の設定はダッシュボードで確かめ、その結果で [Phase 2-1](#2-1-アカウントと-dns) の手順を書き直す |
-| P5 | 未確認（ダッシュボードで確かめる）。Cloudflare の Supabase 向けの手順は、プールを通さない **Direct connection** の接続文字列を勧めている。Direct connection は IPv6 だけなので、IPv4 アドオンの有無と、Hyperdrive から繋がるかを確かめる |
+| P4 | **`neko-and-plant.com` は既に Cloudflare のプロキシを通っている**（`cf-ray` ヘッダーがあり、名前が Cloudflare のアドレスに解決される）。2026-12-26 にダッシュボードで確かめた: ゾーンは Cloudflare で有効（ネームサーバーは移してある）。ルートの A レコード（Vercel の `76.76.21.21`）はプロキシを通している。ほかのレコードは Email Routing のもの（MX・SPF と、DKIM の TXT `cf2024-1._domainkey`）と Google の所有権確認の TXT だけで、`www` と `cf` は無い。SSL/TLS は Full (strict)（自動モード）、Always Use HTTPS は無効。Rocket Loader は無効、Email Obfuscation と Web Analytics の自動挿入は有効で、Web Analytics が差し込むスクリプトには CSP と同じ nonce が付いていた。[Phase 2-1](#2-1-アカウントと-dns) と [Phase 4](#phase-4-本番の切替05日--監視) の事前の項目を書き直した |
+| P5 | 2026-12-26 にダッシュボードで確かめた: リージョンは `ap-northeast-1`（東京）、プランは Free、コンピュートは Nano（直接接続の上限 60、Supavisor のプール 15）、IPv4 アドオンなし、Network Restrictions なし。Cloudflare の Supabase 向けの手順が勧める **Direct connection**（IPv6 だけ）の接続文字列で Hyperdrive を作成でき、作成時の接続確認も通った（Hyperdrive は IPv6 の接続先に繋がる）。接続先は直接接続に決めた（[2-2](#2-2-リソースの作成)） |
 | P6 | 下の表。この調査環境は米国にあり（Cloudflare の `ORD`、Vercel のエッジは `cle1`）、東京の Function まで往復しているので、**日本からの値ではない**。日本からの基準値は Phase 3 の前に取り直す |
 | P7 | 2026-12-06 に確認済み（7.10.1 で進める） |
 | P8 | **使える**。Cloudflare の外にある画像（Supabase Storage の公開 URL）も変換でき、料金は P2 と同じ数え方。ただし、変換元を絞る許可リストは `/cdn-cgi/image/` の URL にしか効かない。詳しくは [api-plan.md の §4](./api-plan.md#4-画像) |
@@ -525,18 +525,33 @@ Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）
 
 #### 2-1. アカウントと DNS
 
-> **2026-12-12 の PoC で、`neko-and-plant.com` は既に Cloudflare のプロキシを通って Vercel に届いていると分かりました（P4）。**
-> 下の手順 1・2 は、ゾーンがまだ Cloudflare に無い前提で書いたものです。P4 でネームサーバー、レコードの一覧、SSL/TLS の設定を確かめてから書き直します。
+> **2026-12-26 に書き直しました。** `neko-and-plant.com` のゾーンは既に Cloudflare にあり、Vercel にはプロキシを通して届いています（P4）。
+> DNS を移す手順は要らなくなりました。当初は「ゾーンを追加してレコードを取り込み、Vercel 向けは DNS only にして、ネームサーバーを切替の1週間前までに変える」予定でした。
 
-1. Cloudflare アカウントを作り、Workers Paid を契約する（P1。無料プランでは SSR が CPU 時間の上限に収まらない）
-2. **DNS を先に Cloudflare に移す（向き先は Vercel のまま）**
-   - ゾーン `neko-and-plant.com` を追加し、既存のレコードをすべて取り込む（P4 で確認した MX / TXT を漏らさない）
-   - Vercel を向いているレコードは **DNS only（グレーの雲）** にする。Cloudflare のプロキシを通すと、Vercel の証明書の発行と更新を妨げる
-   - レジストラでネームサーバーを Cloudflare に変える。反映に時間がかかるので、本番の切替の**1週間前**までに済ませる
-3. 検証用のサブドメイン（例: `cf.neko-and-plant.com`）を用意し、**Cloudflare Access で自分だけが入れるようにする**。
+1. Workers Paid を契約する（P1。無料プランでは SSR が CPU 時間の上限に収まらない）。**2026-12-26 に契約した**
+2. DNS は今のままにする。Vercel を向いているルートの A レコードは、プロキシを通したまま（2026-12-12 の時点でこの形で動いている）。
+   `cf` のレコードは、Worker のカスタムドメイン（`wrangler.jsonc` の `routes`）を初めてデプロイしたときに Cloudflare が作る
+3. 検証用のサブドメイン `cf.neko-and-plant.com` を、**Cloudflare Access で自分だけが入れるようにする**。
    検索エンジンへの露出と、本番 DB を使う環境を第三者に触られることを防ぐ
+   - Zero Trust（Free）で、`cf.neko-and-plant.com` のホスト名を守る self-hosted のアプリを作り、許可するのは自分のアカウントだけにする。
+     手順は 2026-12-26 に送った。**最初のデプロイの前に済ませる**
+   - アカウントの Workers をまとめて Access で守る設定は使わない。OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker
+     （`open-next-cache-populate`）まで止まるため。補助の Worker はアカウントの workers.dev のサブドメインの上で動くので、
+     サブドメインは登録しておく（[deployment.md](../04-operations/deployment.md#公開先)）
+   - `workers.dev` のアドレスとプレビュー URL は `wrangler.jsonc` で無効にした（2-3）。Access を通らずに入れる入口を作らないため
 
 #### 2-2. リソースの作成
+
+> **2026-12-26 に、ダッシュボードで3つとも作りました。** ID は `wrangler.jsonc` にあります。
+>
+> | リソース | 名前 | 設定 |
+> | --- | --- | --- |
+> | R2 | `neko-plant-opennext-cache` | ストレージクラスは Standard |
+> | D1 | `neko-plant-tag-cache` | テーブルは OpenNext のデプロイが作る（`CREATE TABLE IF NOT EXISTS revalidations`。手元の `preview` でも作られることを確かめた） |
+> | Hyperdrive | `neko-plant-db` | 接続先は Supabase の直接接続（`db.<プロジェクト>.supabase.co:5432`、ユーザー `postgres`）。クエリのキャッシュは無効。最大接続数は 10 |
+>
+> DB のパスワードは、Vercel の `DATABASE_URL` と同じもの（リセットしていない）。**DB のパスワードを変えるときは、Hyperdrive の設定も更新する**
+> （[database.md](../04-operations/database.md#cloudflare-workers-での接続)）。
 
 ```bash
 wrangler r2 bucket create neko-plant-opennext-cache
@@ -554,6 +569,7 @@ wrangler hyperdrive create neko-plant-db --connection-string="<P5 で決めた�
 Supabase の**直接接続**か、Supavisor の**セッションモード（5432）**に向けるのが候補です。
 Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）**を勧めています（2026-12-12 に確認）。直接接続は IPv6 だけなので、
 どちらにするかは P5 の結果（IPv4 アドオンの有無と、Hyperdrive から繋がるか）で決めます。
+→ **直接接続に決めました（2026-12-26）。** IPv4 アドオンは無いが、Hyperdrive は IPv6 の直接接続に繋がった（P5）。
 
 #### 2-3. リポジトリへの追加
 
@@ -563,7 +579,38 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 2. OpenNext と Wrangler を入れ、`getPrisma()` に Workers の経路を足す（残りの項目）。2-2 のリソースの ID が揃ってから
 3. CI に Workers 用のビルドと Worker の大きさの確認を足す（Phase 3 の「[CI への追加](#ci-への追加)」の一部を前に出す）
 
-- `devDependencies` に `@opennextjs/cloudflare` と `wrangler` を追加する
+> **2つ目の PR（2026-12-26）**: 下の案どおりに入れ、次の点を変えました。手元の確認の結果も下にまとめます。
+>
+> - `@opennextjs/cloudflare` は **dependencies** に置いた（`wrangler` は devDependencies）。`getPrisma()` が `getCloudflareContext` を読むので実行時に使う。
+>   OpenNext のドキュメントも dependencies。OpenNext の CLI が使う `terser` が修正前の版（5.46.0。moderate の GHSA-6jpm-p5cq-9q44）に固定されているので、
+>   `overrides` で 5.51.4 に上げた（[deployment.md](../04-operations/deployment.md#security-ジョブが落ちたとき)）。CLI は minify をしないので、terser は実際には動かない
+> - `wrangler.jsonc`: 下の案に、公開先（`routes` に `cf.neko-and-plant.com` のカスタムドメイン）、`workers_dev: false`・`preview_urls: false`、
+>   `keep_vars: true`（ダッシュボードで登録した変数をデプロイで消さない）を足した。`compatibility_date` は手元の workerd（wrangler 4.177.0）が対応する `2026-12-17`
+> - `open-next.config.ts`: `buildCommand` で `NEKO_BUILD_TARGET=workers npm run build` を渡す。`npx opennextjs-cloudflare build` をそのまま実行しても
+>   （Workers Builds の既定のビルドコマンドでも）Prisma の生成物が差し替わる
+> - スクリプトは `preview` と `cf-typegen` だけ。**`deploy` / `upload` は置かない。** OpenNext は `.env`・`.env.local` などの中身を Worker に埋め込むので、
+>   手元からデプロイすると `.env.local` の値が入る。デプロイは Workers Builds だけで行う（[deployment.md](../04-operations/deployment.md#cloudflare-workers移行中)）
+> - `cloudflare-env.d.ts` は `--include-runtime=false` で作り、手元の `.env` を読ませない（`CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false`）。
+>   既定のままだと、Workers の実行環境の型（680 KB）と、`.env.local` にある変数の名前（E2E 用のものまで）と `process.env` の型の上書きが入るため。
+>   バインディングの型は名前だけが効き、中身は `any` になる
+> - `getPrisma()`: 下の案の形で入れた。Workers かどうかは `navigator.userAgent`（`Cloudflare-Workers`）で決め、Workers でリクエストの外から呼ばれたら
+>   `getCloudflareContext()` のエラーをそのまま投げる。プールは `max: 5`（`maxUses: 1` は使わない。接続はリクエストの中では使い回す）。
+>   `initOpenNextCloudflareForDev()` は入れない（`next dev` と E2E は今までどおり Node.js の経路で動く）
+> - `.node-version` は 22.23.4（CI と同じ）
+>
+> **確認（2026-12-26）**:
+>
+> - Vercel 向けのビルド: ルート表と、33 個の `.nft.json` が追跡するファイル（重複を除いて 1,127 件）が変更前と同じ（違うのはチャンクの名前だけ）。警告も同じ
+> - Workers 向けのビルド: Worker は非圧縮 13.5 MiB / gzip 3.2 MiB（`wrangler deploy --dry-run`。PoC は 13.2 MiB）。Prisma のランタイムは `wasm-compiler-edge` だけ
+> - 手元の Workers（`npm run preview`。Hyperdrive の `localConnectionString` でローカルの Supabase に繋ぐ）: sitemap の全 URL（植物・投稿・プロフィール）、
+>   `/api/health`、`/robots.txt`、404 が正しく返る。ページには `next.config.ts` のヘッダと CSP が、`/_next/static/*` には `_headers` のヘッダと1年のキャッシュが付く。
+>   `next/image` は AVIF で返る（ローカルの Storage の画像も）
+> - E2E: 手元の Workers に向けて 61 件が通った（ログインの状態は `next dev` で作った。本番のビルドでは開発用のログイン `/signin/dev` が使えないため、
+>   それを使う1件は除いた）。投稿・いいね・管理画面を含む。D1 に `revalidatePath` の記録が残った。`next dev` に向けた E2E（64 件）とユニットテスト（624 件）も通った
+> - **分かったこと**: `next/image` の最適化の応答には、元の画像の `Cache-Control` に `immutable` があるときしか `Cache-Control` が付かない（OpenNext の作り）。
+>   Supabase Storage の画像には付かないので、同じ画像でも毎回変換が走る。Phase 3 で応答時間を測って、キャッシュの要否を決める（V8）
+
+- `dependencies` に `@opennextjs/cloudflare`、`devDependencies` に `wrangler` を追加する（当初の案は両方とも devDependencies）
 - `wrangler.jsonc`
 
   ```jsonc
@@ -685,13 +732,18 @@ GitHub に Cloudflare の API トークンを置かずに済みます。
 | 本番ブランチ | `main` |
 | ビルドコマンド | `npx opennextjs-cloudflare build` |
 | デプロイコマンド | `npx opennextjs-cloudflare deploy` |
-| 本番以外のブランチ | `npx opennextjs-cloudflare upload`（プレビュー URL を発行する） |
+| 本番以外のブランチ | ビルドしない（2026-12-22 に決めた。プレビュー URL は `wrangler.jsonc` の `preview_urls: false` で無効にしてある） |
 
 アプリのデプロイと DB の反映（`supabase-deploy.yml`）の順序を制御したくなったら、GitHub Actions で
 `supabase db push` → `opennextjs-cloudflare deploy` を `needs:` で繋ぐ方式に移します。今の「どちらが先でも壊れないように作る」
 という方針のままなら、Workers Builds で十分です。
 
-**プレビューの注意**: プレビュー URL のバージョンは本番と**同じバインディング**（R2・D1・Hyperdrive の先の本番 DB）を使います。
+**プレビューを使わない理由**: プレビュー URL のバージョンは本番と**同じバインディング**（R2・D1・Hyperdrive の先の本番 DB）を使い、
+Access を通らずに入れる入口にもなるためです。PR ごとの確認は、CI（Phase 3 の「[CI への追加](#ci-への追加)」）と手元の `npm run preview` で行います。
+
+**変数の置き場**: `NEXT_PUBLIC_*` と sitemap の事前生成に使う `DATABASE_URL` は、Workers Builds のビルドの変数に置きます。
+実行時の変数とシークレットは Worker の設定に置きます（[5. 環境変数の置き場](#5-環境変数の置き場)）。
+Workers Builds が作る API トークンに D1 の権限があるか（デプロイで D1 のテーブルを作るため）も、設定のときに確かめます。
 
 ### Phase 3: 検証（1〜2日）
 
@@ -714,7 +766,7 @@ GitHub に Cloudflare の API トークンを置かずに済みます。
 | V5 | いいね、投稿削除（service role での Storage 削除）、プロフィール画像の変更、猫の登録 | `$transaction`、service role |
 | V6 | `/news` と `/news/[id]` が表示され、1時間後に更新が反映される | `unstable_cache` と R2 |
 | V7 | `/sitemap.xml` に植物・投稿・プロフィール・お知らせが入り、1時間後に再生成される | ISR とメモリキュー |
-| V8 | `next/image` が AVIF / WebP で返る（レスポンスの `Content-Type`） | `IMAGES` バインディング |
+| V8 | `next/image` が AVIF / WebP で返る（レスポンスの `Content-Type`）。同じ画像を2回開いたときの応答時間 | `IMAGES` バインディング。応答に `Cache-Control` が付かず毎回変換が走る（2-3 の確認）ので、遅ければキャッシュルールなどを検討する |
 | V9 | ブラウザのコンソールに CSP 違反が出ず、GA4 が計測される | nonce の受け渡し（D7） |
 | V10 | HTML と `/_next/static/*` の両方にセキュリティヘッダが付いている | `public/_headers`（D8） |
 | V11 | `/api/health` が 200。Hyperdrive の接続先を誤らせると 503 になる | ヘルスチェックが本当に DB を見ているか |
@@ -743,18 +795,19 @@ GitHub に Cloudflare の API トークンを置かずに済みます。
 
 **事前**
 
-- Phase 2-1 の DNS 移管が終わっていて、レコードの TTL を短くしてある
-- Cloudflare のゾーン設定
-  - SSL/TLS を **Full (strict)** にする
-  - **Rocket Loader と Email Address Obfuscation を無効にする**。どちらも HTML にスクリプトを差し込み、nonce を使った CSP に違反する
-  - Cloudflare Web Analytics の自動挿入を使わない（同じく CSP に違反する）
+- DNS の移管は要らない（ゾーンは既に Cloudflare にある。P4）
+- Cloudflare のゾーン設定（2026-12-26 の P4 の確認をもとに書き直した）
+  - SSL/TLS は **Full (strict)**（設定済み）
+  - **Always Use HTTPS を有効にする**（今は無効。Vercel が http を https に転送している。切替後は Worker が転送しないため）
+  - Rocket Loader は無効のまま。Email Address Obfuscation と Web Analytics の自動挿入は、今の本番（nonce を使った CSP）で有効のまま動いていて、
+    Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする
   - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
 - **作業中は main へマージしない**（Vercel と Cloudflare の両方にデプロイが走るため）
 
 **手順**
 
-1. 本番の Worker をデプロイし、カスタムドメインを付ける前に `workers.dev` の URL で表示を確認する
+1. 本番用のビルド変数で Worker をデプロイし、`cf.neko-and-plant.com`（Access の内側）で表示を確認する（`workers.dev` は無効にしてある）
 2. Workers のカスタムドメインに `neko-and-plant.com`（`www` があればそれも）を追加する。Vercel を向いている既存のレコードと衝突するので、
    置き換える（削除が必要な場合は、削除から追加までを続けて行い、名前解決できない時間を短くする）
 3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する
@@ -812,6 +865,11 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 
 実行時の値は `wrangler secret put <名前>` か、ダッシュボードの Worker の設定から登録します。
 `nodejs_compat` と新しい `compatibility_date` の組み合わせで、これらは `process.env` から読めます（コードの変更は不要）。
+`wrangler.jsonc` に `keep_vars: true` を置いたので、ダッシュボードで登録した変数（シークレットでないもの）もデプロイで消えません（2-3）。
+
+**`.env` のファイルは Worker に埋め込まれます。** OpenNext はビルドのときに `.env`・`.env.production`・`.env.local`・`.env.production.local` の中身を
+Worker に入れ、実行時の変数が無いものに使います。Workers Builds のチェックアウトにはこれらのファイルが無い（`.gitignore`）ので問題になりませんが、
+手元からデプロイすると `.env.local` の値が入ります。デプロイは Workers Builds だけで行います。
 
 ## 6. リスクと対策
 
@@ -827,9 +885,11 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | Hyperdrive のクエリキャッシュで古い値が返る | いいね数などが更新されない、ヘルスチェックが嘘をつく | キャッシュを無効にして作成する（Phase 2-2） |
 | レスポンス後の処理が打ち切られる | エラー通知が届かない | `after()` に載せる（Phase 1-3）。V12 で確認する |
 | キャッシュの設定漏れ | お知らせや sitemap が更新されない、投稿が一覧に出ない | V4・V6・V7 で確認する |
-| Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader などを無効にする（Phase 4）。V9 で確認する |
+| Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader は無効。Email Obfuscation と Web Analytics の自動挿入は今の本番で CSP 違反なく動いている（P4）。V9 で確認し、違反が出たら無効にする（Phase 4） |
+| 手元から Worker をデプロイする | `.env.local` の値が Worker に埋め込まれる | `deploy` / `upload` のスクリプトを置かず、デプロイは Workers Builds だけで行う（2-3・[5](#5-環境変数の置き場)） |
+| `next/image` の最適化がキャッシュされない | 画像の表示が遅くなる。変換の数は「元画像と設定の組み合わせを月に1回」なので料金は増えない | V8 で応答時間を測り、遅ければキャッシュルールなどを検討する |
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
-| 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ、検証用アカウントだけで操作して後で消す |
+| 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ（`workers.dev` とプレビュー URL も無効）、検証用アカウントだけで操作して後で消す |
 | デプロイ直後に古いタブの Server Action が失敗する | 投稿などが1回失敗する | Vercel でも Skew Protection を使っていなければ今と同じ。OpenNext の `skewProtection` は実験扱いなので、今回は入れない |
 | Next.js 15 のセキュリティ修正が終わる（2027-01-31）、OpenNext が 15.5 系のサポートを外す | 脆弱性に対応できなくなる。Next.js の更新が先に必要になる | 移行の前に Vercel のまま Next.js 16 に上げる（1-5。2026-12-13 に決定。OpenNext の対象は 16.4.5 以上）。2026-12-18 に 16.5.2 を本番に出した |
 | Cloudflare が Next.js の実行方式の軸足を vinext に移す | OpenNext の更新や、新しい Next.js への対応が遅れる | 新しいアプリには vinext が勧められている（2026-12 時点）。移行は PoC で動いた OpenNext で進め、vinext は移行が終わってから評価する |

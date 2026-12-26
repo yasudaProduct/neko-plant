@@ -38,6 +38,11 @@ yarn-error.log*
 # vercel
 .vercel
 
+# Cloudflare Workers（OpenNext のビルド結果、wrangler の手元の状態、wrangler dev 用の変数）
+/.open-next/
+/.wrangler/
+.dev.vars*
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

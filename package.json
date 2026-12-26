@@ -22,12 +22,15 @@
     "e2e:ui": "playwright test --ui",
     "seed:e2e": "dotenv -e .env.local -- tsx scripts/e2e-seed.ts",
     "seed:e2e:ci": "tsx scripts/e2e-seed.ts",
-    "db:pull": "dotenv -e .env.local -- prisma db pull && prisma generate"
+    "db:pull": "dotenv -e .env.local -- prisma db pull && prisma generate",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "cf-typegen": "rm -rf .open-next && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler types --env-interface CloudflareEnv --include-runtime=false cloudflare-env.d.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
     "@next/third-parties": "^16.0.3",
     "@notionhq/client": "^2.3.0",
+    "@opennextjs/cloudflare": "^1.21.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@radix-ui/react-avatar": "^1.1.2",
@@ -78,11 +81,13 @@
     "ts-node": "^10.9.2",
     "tsx": "^4.19.3",
     "typescript": "^5",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "nanoid": "^3.3.17",
     "effect": "3.22.6",
-    "mysql2": "3.27.0"
+    "mysql2": "3.27.0",
+    "terser": "5.51.4"
   }
 }

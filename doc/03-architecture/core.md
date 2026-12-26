@@ -146,7 +146,9 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 - **core が返す型は core に置き、`src/types/*` から再 export する。** モノレポにしたあと、core は web の型を読めなくなるため。
   web の import は今のままでよい（例: `NekoSpecies` は `@/types/neko`、`ActionErrorCode` は `@/types/common` から読める）
 - **core の中は相対パスで import する。** `@/` は web の別名で、`packages/core` に移したあとは使えないため。
-  Prisma の生成物も `../generated/prisma/client` のように相対パスで読む
+  ただし Prisma の生成物だけは `#prisma/client`（enum だけなら `#prisma/enums`）から読む。`package.json` の `imports` に書いた名前で、
+  Workers 向けのビルドでは Workers 用の生成物に差し替わる（[database.md](../04-operations/database.md#生成されるクライアント)）。
+  相対パスで読むと差し替わらないので、ESLint のエラーにしている
 - Prisma の生成物からは、型に加えて `Prisma.sql`（生の SQL を組み立てる関数）と、例外のクラス（`Prisma.PrismaClientKnownRequestError`）も使ってよい。
   植物名の正規化キーと植物の検索が生の SQL を使い、植物の追加と編集、プロフィールの更新（ユーザーIDの重複）が一意インデックスの違反（P2002）を見分けるため
 - `result.ts` は、クライアントのコンポーネントからも読まれる（`ActionErrorCode` として）。DB を使うコードを import しない
@@ -160,6 +162,9 @@ core の関数は db を作らず、引数で受け取ります。型は `Db` �
 | `no-restricted-imports` | `next`・`next/*`、`react`・`react-dom`、`@supabase/*`、`@/` で始まる import |
 | `import/no-restricted-paths` | `src` のほかの場所（`lib`・`types`・`actions` など）からの import。相対パスで外に出るものも止める。例外は `src/core` と `src/generated` |
 | `no-restricted-properties` | `process.env` |
+
+このほか、`src` 全体（core を含む）で、Prisma の生成物をパスで読む import（`generated/prisma` や `generated/prisma-workers` を含むもの）を
+`no-restricted-imports` で止めています。flat config では後の設定が同じルールを上書きするので、core の `no-restricted-imports` にも同じものを入れています。
 
 ## web から呼ぶ
 

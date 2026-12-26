@@ -1,7 +1,8 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-// scripts/e2e-seed.ts（tsx）と e2e/（Playwright）からも読み込まれるので、パスの別名（@/）を使わず相対パスで書く
+// scripts/e2e-seed.ts（tsx）と e2e/（Playwright）からも読み込まれるので、パスの別名（@/）を使わず相対パスで書く。
+// #prisma/client は package.json の imports なので、tsx と Playwright でもそのまま解決できる
 import { dbOmit, type Db } from "../core/db";
-import { PrismaClient } from "../generated/prisma/client";
+import { PrismaClient } from "#prisma/client";
 import { pgPoolOptions } from "./pg-pool-options";
 
 const prisma = new PrismaClient({

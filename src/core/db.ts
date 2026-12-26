@@ -1,6 +1,6 @@
 // core は db を作らず、引数で受け取る（doc/03-architecture/core.md）。
 // web では src/lib/prisma.ts の getPrisma() が、ここの dbOmit を使ってクライアントを作る。
-import type { Prisma, PrismaClient } from "../generated/prisma/client";
+import type { Prisma, PrismaClient } from "#prisma/client";
 
 /**
  * Prisma クライアントの既定の除外列。db を作る側は、必ずこの設定を `omit` に渡す。

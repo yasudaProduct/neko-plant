@@ -1,5 +1,5 @@
 // 植物の core のテストで使う、ログインしたユーザーと DB の行
-import { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "#prisma/client";
 
 export const actor = { authId: "auth-1" };
 

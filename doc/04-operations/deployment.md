@@ -14,7 +14,8 @@
 
 Vercel は `npm run vercel-build`（= `prisma generate && next build`）を使います。
 `prisma generate` を挟むのは、Prisma Client がビルド時に必要なためです。
-生成物（`src/generated/prisma`）はコミットしないので、ビルドのたびにここで作り直します（[database.md](./database.md#prisma-の構成)）。
+生成物（`src/generated/prisma` と `src/generated/prisma-workers`）はコミットしないので、ビルドのたびにここで作り直します（[database.md](./database.md#prisma-の構成)）。
+Vercel のビルドは Workers 用の生成物（`prisma-workers`）を使いません（[database.md](./database.md#workers-向けのビルド)）。
 
 ### Node.js のバージョン
 

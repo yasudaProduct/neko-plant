@@ -557,6 +557,12 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 #### 2-3. リポジトリへの追加
 
+**3つの PR に分けます（2026-12-22 に決めた）。**
+
+1. Workers 用のビルドで Prisma の生成物を差し替える（下の「Workers 用のビルドで Prisma の生成物を差し替える」）。Cloudflare の準備がなくてもできるので最初に入れる
+2. OpenNext と Wrangler を入れ、`getPrisma()` に Workers の経路を足す（残りの項目）。2-2 のリソースの ID が揃ってから
+3. CI に Workers 用のビルドと Worker の大きさの確認を足す（Phase 3 の「[CI への追加](#ci-への追加)」の一部を前に出す）
+
 - `devDependencies` に `@opennextjs/cloudflare` と `wrangler` を追加する
 - `wrangler.jsonc`
 
@@ -600,19 +606,24 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 - `public/_headers`: `/_next/static/*` の `Cache-Control: public,max-age=31536000,immutable` に加えて、
   `next.config.ts` の `headers()` と同じセキュリティヘッダ（HSTS、`X-Content-Type-Options` など）を `/*` に付ける（D8）
-- **Workers 用のビルドで Prisma の生成物を差し替える**（D2。[P9](#prisma-の生成物について2026-12-11-に確認)。当初の 1-6）
-  - `schema.prisma` に Workers 用の generator（`runtime = "cloudflare"`、出力先は例えば `src/generated/prisma-workers`）を足し、`.gitignore` にも加える。
-    今の generator `client`（`nodejs`）はそのまま残す
-  - `next.config.ts` で、Workers 用のビルドのときだけ（ビルドコマンドで渡す環境変数で判定する）、`turbopack.resolveAlias` で
-    `@/generated/prisma/client` を Workers 用の生成物に向け、`outputFileTracingExcludes` で `node_modules/**/*.wasm` と
-    `node_modules/next/dist/compiled/@vercel/og/**` を追跡から外す。除外には、理由と元の不具合をコメントで書く
-  - `src/lib/prisma.ts` の import を `@/generated/prisma/client` に変える（相対パスには別名が効かない）。
-    tsx と Playwright から読む `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` がそのまま動くか（tsconfig の `paths` を解決できるか）を確かめ、
-    動かなければ、2つを Node.js 用の生成物を相対パスで読む小さなモジュールに移す
-  - `npm run db:pull` は、2つの生成物を両方作り直す
-  - **確認**: Vercel 向けのビルドの `.nft.json` が今と同じ大きさのままで、ビルドに `matches ... files` の警告が出ないこと。
-    Workers 向けのビルドで、Worker に Node.js 用の生成物が入っていないこと（大きさが PoC の 13.2 MiB 前後であること）
-  - [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成)を更新する
+- **Workers 用のビルドで Prisma の生成物を差し替える**（D2。[P9](#prisma-の生成物について2026-12-11-に確認)。当初の 1-6）。2026-12-22 に PR を出した
+  - `schema.prisma` に Workers 用の generator `workers`（`runtime = "cloudflare"`、出力先は `src/generated/prisma-workers`）を足し、`.gitignore` にも加えた。
+    今の generator `client`（Node.js 用）はそのまま残す。`prisma generate`（`npm install` の postinstall と `npm run db:pull`）は2つとも作り直す。
+    `db pull` は2つの generator をどちらも残す（ローカルの DB で確かめた）
+  - **生成物を読む入口を、`package.json` の `imports` の `#prisma/client` と `#prisma/enums` にまとめた。**
+    計画では `@/generated/prisma/client` を差し替える予定だったが、1-2 で作った core は生成物を相対パス（`../../generated/prisma/client`）で読んでいて、
+    相対パスには別名が効かない（7 ファイルが `Prisma.sql` などの値を読むので、Node.js 用の生成物が Worker に入る）。core では `@/` を使えない
+    （モノレポにしたあとに使えない）ので、どこからでも同じ名前で読める `imports` にした。core・`src/lib/prisma.ts`・テストの import をこの2つに変え、
+    パスで読む import は ESLint のエラーにした。TypeScript・Vitest・tsx（`scripts/e2e-seed.ts`）・Playwright（`e2e/*.test.ts`）・Next.js は、別名の設定なしで解決できた
+  - `next.config.ts` で、`NEKO_BUILD_TARGET=workers` のときだけ、`turbopack.resolveAlias` で2つの入口を Workers 用の生成物に向け、
+    `outputFileTracingExcludes` で `node_modules/**/*.wasm` と `node_modules/next/dist/compiled/@vercel/og/**` を追跡から外す。除外の理由と元の不具合はコメントに書いた。
+    この環境変数を渡すスクリプト（OpenNext のビルド）は、2つ目の PR で足す
+  - **確認（2026-12-22）**:
+    - Vercel 向けのビルド: ルート表と、33 個の `.nft.json` が追跡するファイル（計 6,992 件）が develop と同じ。`matches ... files` の警告も出ない
+    - Workers 向けのビルド（`NEKO_BUILD_TARGET=workers npx next build`）: サーバーのバンドルが読む Prisma のランタイムは `wasm-compiler-edge` だけで、
+      Node.js 用（`runtime/client` と base64 版の Wasm）を読まない。node_modules の Wasm と `@vercel/og` は追跡に入らない。
+      `matches 60516 files` の警告は出る（P9 の追跡の不具合で、想定どおり）。Worker の大きさ（PoC の 13.2 MiB 前後になるか）は、2つ目の PR で OpenNext を入れてから測る
+  - [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成)を更新した
 - `src/lib/prisma.ts` の `getPrisma()`（Phase 1-2 で導入）に Workers 用の経路を足す（D1）
 
   ```ts

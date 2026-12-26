@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "#prisma/client";
 import type { Actor } from "../actor";
 import type { Db } from "../db";
 import { ErrorCode, fail, ok, type CoreResult } from "../result";

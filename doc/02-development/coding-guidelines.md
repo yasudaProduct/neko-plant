@@ -123,8 +123,9 @@ AI 判定の回数の上限の既定値は `src/core/plant-identification/limits
 - `prisma/schema.prisma` は `prisma db pull` で生成される成果物。**手で編集しない**
   （例外は先頭の `generator` / `datasource` ブロックだけ）
 - `prisma db push` / `prisma migrate` は**使わない**
-- Prisma の型と `Prisma` 名前空間は `@/generated/prisma/client` から import する（`@prisma/client` からではない）。
-  `src/core/` の中だけは、`../generated/prisma/client` のように相対パスで import する（[core.md](../03-architecture/core.md#ファイルの置き方)）
+- Prisma の型・`Prisma` 名前空間・`PrismaClient` は `#prisma/client`（enum だけなら `#prisma/enums`）から import する。`src/core/` の中も同じ。
+  `@prisma/client`・`@/generated/...`・相対パスでは読まない（ESLint のエラーになる。Workers 向けのビルドでこの名前だけを差し替えるため。
+  [database.md](../04-operations/database.md#生成されるクライアント)）
 - Prisma の3パッケージ（`prisma` / `@prisma/client` / `@prisma/adapter-pg`）は `^` を付けずに同じ版に固定する
 - 新規テーブルには原則 RLS を設定し、`supabase/tests/01_rls_structure.sql` も更新する
 

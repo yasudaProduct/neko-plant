@@ -97,7 +97,7 @@ Workers への移行（Phase 2〜4）が 2027-01-31 より前に終わる見込�
 | D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。Phase 3 で nonce 付き CSP の動作を確認する | Phase 3 |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
 | D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`）。ビルドは webpack | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える。Workers 用の生成物は **Turbopack でないとビルドできない**（D2）。Next.js 16 では Turbopack が既定のビルドになるので、16 に上げれば Vercel のビルドも同じ Turbopack になる | Phase 1（1-5）・2 |
-| D10 | デプロイ | Vercel の Git 連携（main → 本番、その他 → プレビュー） | Workers Builds（Cloudflare の Git 連携）か GitHub Actions に置き換える | Phase 2 |
+| D10 | デプロイ | Vercel の Git 連携（main → 本番、その他 → プレビュー） | Workers Builds（Cloudflare の Git 連携）に置き換える。2026-12-27 に繋いだ（[2-4](#2-4-デプロイ経路)） | Phase 2 |
 | D11 | 環境変数 | Vercel のプロジェクト設定 | ビルド時の変数と実行時のシークレットに分けて登録する（[§5](#5-環境変数の置き場)） | Phase 2 |
 | D12 | ログ | Vercel のログ（`reportError` の構造化 JSON） | Workers Logs（`observability.enabled`）と `wrangler tail` | Phase 2 |
 | D13 | ドメイン | `neko-and-plant.com` は**既に Cloudflare のプロキシを通って** Vercel に届いている（2026-12-12 に本番のレスポンスヘッダーで確認。P4） | Workers のカスタムドメインに付け替える。今の DNS とプロキシの設定は P4 で確かめる | Phase 2・4 |
@@ -523,6 +523,9 @@ Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）
 
 ### Phase 2: Cloudflare 側の環境構築（1〜1.5日）
 
+> **2026-12-27 の時点**: 2-1・2-2・2-4 を済ませ、Workers Builds で develop を `cf.neko-and-plant.com`（Access の内側）に出しました。
+> 2-3 は、3つ目の PR（CI に Workers 用のビルドと Worker の大きさの確認を足す）が残っています。これは Phase 3 の検証と並べて進めます。
+
 #### 2-1. アカウントと DNS
 
 > **2026-12-26 に書き直しました。** `neko-and-plant.com` のゾーンは既に Cloudflare にあり、Vercel にはプロキシを通して届いています（P4）。
@@ -534,7 +537,7 @@ Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）
 3. 検証用のサブドメイン `cf.neko-and-plant.com` を、**Cloudflare Access で自分だけが入れるようにする**。
    検索エンジンへの露出と、本番 DB を使う環境を第三者に触られることを防ぐ
    - Zero Trust（Free）で、`cf.neko-and-plant.com` のホスト名を守る self-hosted のアプリを作り、許可するのは自分のアカウントだけにする。
-     手順は 2026-12-26 に送った。**最初のデプロイの前に済ませる**
+     **2026-12-27 に、最初のデプロイの前に設定した。** デプロイのあと、新しいプライベートウィンドウで開くと、サイトより先に Access のログイン画面が出ることを確かめた
    - アカウントの Workers をまとめて Access で守る設定は使わない。OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker
      （`open-next-cache-populate`）まで止まるため。補助の Worker はアカウントの workers.dev のサブドメインの上で動くので、
      サブドメインは登録しておく（[deployment.md](../04-operations/deployment.md#公開先)）
@@ -724,15 +727,28 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 #### 2-4. デプロイ経路
 
-**推奨: Workers Builds（Cloudflare の Git 連携）**。Vercel と同じく「main を本番、それ以外のブランチをプレビュー URL」にでき、
-GitHub に Cloudflare の API トークンを置かずに済みます。
+> **2026-12-27 に Workers Builds を繋ぎ、develop を `cf.neko-and-plant.com` に出しました。** 入れた値は下の表のとおりです。
+> ダッシュボードにしか無い設定は [deployment.md](../04-operations/deployment.md#デプロイworkers-builds) にまとめました。
+
+**Workers Builds（Cloudflare の Git 連携）を使います。** GitHub に Cloudflare の API トークンを置かずに済みます。
 
 | 設定 | 値 |
 | --- | --- |
-| 本番ブランチ | `main` |
-| ビルドコマンド | `npx opennextjs-cloudflare build` |
-| デプロイコマンド | `npx opennextjs-cloudflare deploy` |
-| 本番以外のブランチ | ビルドしない（2026-12-22 に決めた。プレビュー URL は `wrangler.jsonc` の `preview_urls: false` で無効にしてある） |
+| 本番ブランチ | **`develop`**（2026-12-27 に決めた。検証のあいだだけ）。develop へのマージで `cf.neko-and-plant.com` にデプロイされる。Phase 4 で `main` に戻す |
+| ビルドコマンド | `npx @opennextjs/cloudflare build` |
+| デプロイコマンド | `npx @opennextjs/cloudflare deploy` |
+| プレビューコマンド | `npx wrangler preview`（既定の値。作る画面で必須の欄なので入れたが、プレビューのビルドは無効なので動かない） |
+| 本番以外のブランチ | ビルドしない（2026-12-22 に決めた。ダッシュボードでプレビューのビルドを無効にし、`wrangler.jsonc` の `preview_urls: false` でプレビュー URL も無効にしてある） |
+| Worker 単位の Access（作る画面の「Cloudflare Access で保護」） | 無効（下の「Access」） |
+
+**本番ブランチを develop にした理由**: `main` にはまだ `wrangler.jsonc` と `open-next.config.ts` が無く、Workers 用のビルドができません。
+また、develop にマージしたものを本番（Vercel）に出す前に、`cf.neko-and-plant.com` で確かめられます。
+
+**コマンドは scope 付きの名前で書きます。** scope の無い `opennextjs-cloudflare` は、npm では `@opennextjs/cloudflare` の管理者とは別の人が名前を押さえているパッケージです
+（2026-12-27 に確認。中身は2ファイルだけで、コマンドを持たない）。リポジトリの依存が入っていれば手元の `@opennextjs/cloudflare` が使われますが、
+入っていないときに `npx` がそちらを取ってきて動かさないよう、OpenNext の手順どおり `npx @opennextjs/cloudflare` にしました。
+`package.json` のスクリプト（`npm run preview`）は依存のコマンドを直接使うので、`opennextjs-cloudflare` のままで問題ありません。
+なお、Cloudflare が設定ファイルを足す PR を自動で作るのは、デプロイコマンドが `npx wrangler deploy` のときだけで、今の設定では作られません。
 
 アプリのデプロイと DB の反映（`supabase-deploy.yml`）の順序を制御したくなったら、GitHub Actions で
 `supabase db push` → `opennextjs-cloudflare deploy` を `needs:` で繋ぐ方式に移します。今の「どちらが先でも壊れないように作る」
@@ -741,13 +757,42 @@ GitHub に Cloudflare の API トークンを置かずに済みます。
 **プレビューを使わない理由**: プレビュー URL のバージョンは本番と**同じバインディング**（R2・D1・Hyperdrive の先の本番 DB）を使い、
 Access を通らずに入れる入口にもなるためです。PR ごとの確認は、CI（Phase 3 の「[CI への追加](#ci-への追加)」）と手元の `npm run preview` で行います。
 
-**変数の置き場**: `NEXT_PUBLIC_*` と sitemap の事前生成に使う `DATABASE_URL` は、Workers Builds のビルドの変数に置きます。
-実行時の変数とシークレットは Worker の設定に置きます（[5. 環境変数の置き場](#5-環境変数の置き場)）。
-Workers Builds が作る API トークンに D1 の権限があるか（デプロイで D1 のテーブルを作るため）も、設定のときに確かめます。
+**Access**: 作る画面の「Cloudflare Access で保護」は、Worker 単位の Access です。Worker のルート・カスタムドメイン・`workers.dev`・プレビューのすべてにかかります。
+`cf.neko-and-plant.com` は 2-1 のホスト名の Access で守っているので、無効にしました。有効にすると二重になるうえ、Phase 4 で外し忘れると、
+本番（`neko-and-plant.com`）にもログインが要るようになります。
+
+**変数の置き場**: `NEXT_PUBLIC_*` と、sitemap の事前生成に使う `DATABASE_URL`・`NOTION_*` は、Workers Builds のビルドの変数に置きます
+（`DATABASE_URL` と `NOTION_*` はシークレットにする）。実行時の変数とシークレットは Worker の設定に置きます（[5. 環境変数の置き場](#5-環境変数の置き場)）。
+
+**API トークン**: Workers Builds が作ったトークン（`neko-plant build token`）には、D1 と Hyperdrive の編集の権限が最初から入っていました
+（2026-12-27 に確認。デプロイで D1 のテーブルを作るのに要る）。Cloudflare のドキュメントにある一覧より広く、R2・KV・Queues・Workers AI・
+メールのルーティングなどの権限も入っています。このまま使い、絞るかどうかは Phase 5 までに決めます（[6. リスクと対策](#6-リスクと対策)）。
+
+**繋いだときの手順と結果（2026-12-27）**
+
+1. ダッシュボードで GitHub のリポジトリを選び、上の表の値で Worker `neko-plant` の Workers Builds を作った。**作る画面にはブランチの欄が無く**、
+   本番ブランチはリポジトリの既定のブランチ（`main`）になる。保存すると最初のビルドが `main` で始まるが、`main` には `open-next.config.ts` が無いので、
+   OpenNext は（CI の中では設定ファイルを作るかを聞かずに）エラーで止まり、何もデプロイされない（OpenNext 1.21.2 のコードで確認）
+2. Settings → Build → Branch control で、本番ブランチを `develop` に変えた
+3. develop の最初のビルドは、develop 向けの Deploy Hook を作って呼び、始めた。
+   ダッシュボードや Deploy Hook から始めたビルドは、GitHub のコミットにチェックを付けない（Actions と Vercel の結果だけが載る）
+4. develop（`32b49ab`）のビルドとデプロイは、約2分で成功した
+   - Node.js 22.23.4（`.node-version`）と npm 10.9.2。`npm clean-install` の `postinstall` で、2つの Prisma の生成物ができた
+   - Next.js のビルドで `/sitemap.xml` の事前生成も通った（ビルドの変数の `DATABASE_URL` で本番の DB を読んだ）
+   - OpenNext のデプロイが R2 にキャッシュを8件書き、D1 にテーブルを作った（補助の Worker が workers.dev のサブドメインで動いた）
+   - Worker は **13,806 KiB（gzip 3,312 KiB）**、起動時間は **166 ms**。バインディングは6つとも付き、公開先は `cf.neko-and-plant.com`（カスタムドメイン）だけだった
+   - 警告は既知のものだけだった（`middleware` の名前、React 18、Prisma の Wasm の追跡（P9）、ライブラリの中のコードへの esbuild の警告）。
+     `npm audit` の moderate 1件は、Tailwind がビルドのときだけ使う `postcss-selector-parser` で、本番の依存には無い
+5. デプロイの直後は `cf.neko-and-plant.com` を名前解決できず（デプロイの4分後に確認）、しばらくして繋がった。`cf` のレコードは最初のデプロイで作られるので、
+   初めてのときだけ反映を待つ。そのあと、Access のログイン画面が先に出ること、ログインのあとで `/api/health` が `{"status":"ok","database":"ok"}` を返すこと
+   （Hyperdrive から本番の DB に繋がる）を確かめた
+
+push で始まるビルド（develop へのマージ）が動くことと、そのときに GitHub のコミットにチェックが付くかは、この記録を develop にマージしたときに確かめます。
 
 ### Phase 3: 検証（1〜2日）
 
 `cf.neko-and-plant.com`（Cloudflare Access の内側）に、`NEXT_PUBLIC_APP_BASE_URL=https://cf.neko-and-plant.com` でビルドしたものを出して確認します。
+2-4 のとおり、develop にマージしたものが Workers Builds でここに出ます。
 
 > **本番の Supabase への変更**: Google ログインを検証するには、Supabase Auth の Redirect URLs に
 > `https://cf.neko-and-plant.com/auth/callback` を追加する必要があります。**本番の Supabase の設定変更なので、実施前に確認を取ります**。
@@ -803,11 +848,14 @@ Workers Builds が作る API トークンに D1 の権限があるか（デプ�
     Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする
   - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
+- develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）
 - **作業中は main へマージしない**（Vercel と Cloudflare の両方にデプロイが走るため）
 
 **手順**
 
-1. 本番用のビルド変数で Worker をデプロイし、`cf.neko-and-plant.com`（Access の内側）で表示を確認する（`workers.dev` は無効にしてある）
+1. Workers Builds の本番ブランチを `main` に戻す（Settings → Build → Branch control。2-4 で検証のあいだだけ `develop` にしている）。
+   本番用のビルド変数で main をビルドし（最初のビルドは main 向けの Deploy Hook で始める）、`cf.neko-and-plant.com`（Access の内側）で表示を確認する
+   （`workers.dev` は無効にしてある）
 2. Workers のカスタムドメインに `neko-and-plant.com`（`www` があればそれも）を追加する。Vercel を向いている既存のレコードと衝突するので、
    置き換える（削除が必要な場合は、削除から追加までを続けて行い、名前解決できない時間を短くする）
 3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する
@@ -875,7 +923,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 
 | リスク | 影響 | 対策 |
 | --- | --- | --- |
-| Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある） |
+| Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある）。Workers Builds の最初のデプロイ（2026-12-27）では、Worker は 13,806 KiB（gzip 3,312 KiB）、起動時間は 166 ms だった |
 | Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Workers 用のビルドのときだけ Workers 用の生成物に差し替える（P9。2-3）。PoC の `preview` で主要ページと Server Action が動くことを確かめた。CI で OpenNext のビルドを workerd の上で動かして、毎回確かめる（Phase 3 の「CI への追加」） |
 | Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる。Next.js に報告し、直ったら除外を外す |
 | Next.js 16 で Turbopack が既定のビルドになる | 本番の表示や動作が webpack のときと変わる | 1-5 を単独の PR にし、CI と Vercel のプレビュー・本番で確かめる（2026-12-18 に本番に出し、確かめた） |
@@ -887,6 +935,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | キャッシュの設定漏れ | お知らせや sitemap が更新されない、投稿が一覧に出ない | V4・V6・V7 で確認する |
 | Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader は無効。Email Obfuscation と Web Analytics の自動挿入は今の本番で CSP 違反なく動いている（P4）。V9 で確認し、違反が出たら無効にする（Phase 4） |
 | 手元から Worker をデプロイする | `.env.local` の値が Worker に埋め込まれる | `deploy` / `upload` のスクリプトを置かず、デプロイは Workers Builds だけで行う（2-3・[5](#5-環境変数の置き場)） |
+| Workers Builds のトークンの権限が広い | トークンが漏れると、Workers 以外（R2・KV・Queues・メールのルーティングなど）まで操作される | トークンは Cloudflare の中だけで使い、GitHub には置かない。デプロイに要る権限（Workers のスクリプト・ルート、D1、Hyperdrive、R2 など）に絞るかを Phase 5 までに決める。絞るなら、絞ったあとにビルドとデプロイが通ることを確かめる（2-4） |
 | `next/image` の最適化がキャッシュされない | 画像の表示が遅くなる。変換の数は「元画像と設定の組み合わせを月に1回」なので料金は増えない | V8 で応答時間を測り、遅ければキャッシュルールなどを検討する |
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
 | 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ（`workers.dev` とプレビュー URL も無効）、検証用アカウントだけで操作して後で消す |
@@ -901,7 +950,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | --- | --- | --- |
 | Phase 0 事前確認と PoC | 0.5〜1日 | なし |
 | Phase 1 両対応の変更 | 5〜9日（うち 1-2 の core の切り出しが 3〜5日、1-5 の Next.js 16 への更新が 1〜2日） | Vercel のまま通常のリリース |
-| Phase 2 Cloudflare 側の構築 | 1〜1.5日（Prisma の生成物の差し替えを含む） | DNS 移管（向き先は Vercel のまま） |
+| Phase 2 Cloudflare 側の構築 | 1〜1.5日（Prisma の生成物の差し替えを含む） | なし（`cf` のレコードと Worker が増えるだけ。DNS の移管は要らなかった。2-1） |
 | Phase 3 検証 | 1〜2日 | 本番 Supabase の Redirect URL に一時的に追加 |
 | Phase 4 本番の切替 | 0.5日 + 監視 | **切替**。DNS の付け替えだけで戻せる |
 | Phase 5 後片付け | 0.5日 | 切替の2〜4週間後 |

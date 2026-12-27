@@ -147,7 +147,7 @@ generator は2つあり、`output` と `runtime` だけが違います。
   サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す
 
 この環境変数は、`open-next.config.ts` の `buildCommand`（`NEKO_BUILD_TARGET=workers npm run build`）で渡しています。
-`npx opennextjs-cloudflare build`（`npm run preview` と Workers Builds が実行する）は、Next.js のビルドにこのコマンドを使うので、
+OpenNext のビルド（`npm run preview` と、Workers Builds の `npx @opennextjs/cloudflare build`）は、Next.js のビルドにこのコマンドを使うので、
 スクリプトの側で渡す必要はありません。**`buildCommand` を消すと、Worker の上で最初のクエリが失敗します**（Node.js 用の生成物が入るため）。
 Next.js のビルドだけを確かめるときは、手で渡します。
 

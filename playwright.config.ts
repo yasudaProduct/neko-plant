@@ -1,5 +1,38 @@
 import { defineConfig, devices } from '@playwright/test';
 
+/**
+ * E2E を流す相手（環境変数 E2E_TARGET）。→ doc/02-development/testing.md
+ * - dev（既定）: `next dev` を :3001 で起動し、全部のプロジェクトを流す
+ * - workers: 本番と同じ Workers 向けのビルドを workerd（`opennextjs-cloudflare preview`、:8787）で動かし、
+ *   未認証のテスト（workers-public）だけを流す。ビルドはしないので、先に `npx @opennextjs/cloudflare build` を済ませておく
+ */
+const target = process.env.E2E_TARGET ?? 'dev';
+if (target !== 'dev' && target !== 'workers') {
+  throw new Error(`E2E_TARGET は dev か workers にしてください（今の値: ${target}）`);
+}
+const isWorkers = target === 'workers';
+
+// 本番と同じビルドには開発用のログイン画面（/signin/dev）が無い。そのため、ログインが要るテスト（@user・@admin）と、
+// その画面を使うテスト（@dev-login）は流せない
+const workersProjects = [
+  {
+    name: 'workers-public',
+    use: { ...devices['Desktop Chrome'] },
+    grep: /@public/,
+    grepInvert: /@mobile|@dev-login/,
+  },
+];
+
+// 実行時の変数は、ビルドのときに Worker に埋め込まれた .env.local の値が使われる。
+// :8787 は wrangler の既定のポート。dev サーバー（:3001）とぶつからず、手元で `npm run preview` が動いていればそれを使う
+const workersServer = {
+  command: 'npx @opennextjs/cloudflare preview --port 8787',
+  url: 'http://localhost:8787',
+  reuseExistingServer: !process.env.CI,
+  timeout: 2 * 60 * 1000,
+  env: { WRANGLER_SEND_METRICS: 'false' },
+};
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -13,7 +46,7 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   timeout: 60 * 1000, // 60 seconds per test
   use: {
-    baseURL: 'http://localhost:3001',
+    baseURL: isWorkers ? workersServer.url : 'http://localhost:3001',
     navigationTimeout: 3 * 60 * 1000, // 3 minutes
     actionTimeout: 10 * 1000, // 10 seconds
     headless: true,
@@ -24,7 +57,7 @@ export default defineConfig({
 
 
   /* Configure projects for major browsers */
-  projects: [
+  projects: isWorkers ? workersProjects : [
     // セットアップ
     { name: 'auth', testMatch: 'auth.setup.ts' },
 
@@ -111,7 +144,7 @@ export default defineConfig({
   ],
 
   /* Run your local dev server before starting the tests */
-  webServer: {
+  webServer: isWorkers ? workersServer : {
     command: 'npm run dev -- --port 3001',
     url: 'http://localhost:3001',
     reuseExistingServer: !process.env.CI,

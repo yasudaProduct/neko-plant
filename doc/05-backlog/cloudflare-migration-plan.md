@@ -843,14 +843,19 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 
 #### CI への追加
 
-`pull_request.yml` に次のジョブを足します。1つ目と2つ目は、2-3 の3つ目の PR で前に出しました（2026-12-28。`workers-build` ジョブ）。
+CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR で前に出しました（2026-12-28。`pull_request.yml` の `workers-build` ジョブ）。
+3つ目は Phase 3 で `playwright.yml` に足しました（2026-12-28。`e2e (workers)`）。
 
 - `opennextjs-cloudflare build` で、Worker のバンドルが作れなくなる変更を PR の段階で止める（**2-3 で入れた**）
 - **Worker の大きさを確かめる**。`wrangler deploy --dry-run` の大きさが決めた値（例: 非圧縮 20 MiB。PoC では 13.2 MiB）を超えたら失敗させる。
   P9 の Turbopack の不具合のように、ビルドは通るのに Worker だけが膨らむ変化を自動で止めるため（**2-3 で入れた**。上限の目安は 20 MiB にした）
-- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**（残り）。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
+- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**（**Phase 3 で入れた**）。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
   本番と同じ Workers 用の生成物と workerd の組み合わせは、このジョブでしか毎回は確かめられない（P9）。
-  Playwright の `@public` タグをそのまま流すか、数ページの確認に絞るかは、実行時間を見て決める
+  実行時間が短かったので、Playwright の `@public` をそのまま流すことにした。`playwright.yml` を2つの組（`e2e (dev)` / `e2e (workers)`）にして並べて流すので、
+  PR の待ち時間はほとんど延びない。手元では 32 件が 57 秒で通った（`/plants` の「もっと見る」で、未認証で呼べる Server Action の検索も通る）。
+  開発用のログイン画面（`/signin/dev`）を使う1件は、本番と同じビルドには無い画面なので、`@dev-login` を付けて外した。
+  ログインが要る Server Action（投稿・いいね・削除など）は、本番と同じビルドで使えるログインの手段がテストの準備に無いので、まだ流せない。
+  流すには、Supabase の API でログインして Cookie を作る準備を足す（別の PR）。それまでは、Phase 3 のブラウザでの確認（V3〜V5）で見る
 
 ### Phase 4: 本番の切替（0.5日 + 監視）
 

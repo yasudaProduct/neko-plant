@@ -5,7 +5,7 @@
 | 種別 | ツール | 対象 | コマンド |
 | --- | --- | --- | --- |
 | ユニット | Vitest | core、Server Actions、ライブラリ関数 | `npm test` |
-| E2E | Playwright | 主要なユーザーフロー | `npm run e2e` |
+| E2E | Playwright | 主要なユーザーフロー | `npm run e2e`（Workers 向けのビルドに対しては `E2E_TARGET=workers npm run e2e`） |
 | DB | pgTAP | RLS・ストレージポリシー | `npm run test:db` |
 
 ## ユニットテスト（Vitest）
@@ -61,10 +61,13 @@ npx playwright show-report
 2. `/`, `/signin`, `/signin/dev`, `/terms`, `/privacy` を fetch して dev サーバーをウォームアップ
 
 `/news` は Notion API 依存のためウォームアップ対象外です。
+`E2E_TARGET=workers` のときも同じ fetch をします（`/signin/dev` は 404 になりますが、問題ありません）。
 
 ### プロジェクトとタグ
 
 テストは**タグ（`@public` / `@user` / `@admin` / `@mobile`）で振り分け**られます。
+開発用のログイン画面（`/signin/dev`）を使うテストには、さらに **`@dev-login`** を付けます。
+本番と同じビルドにはこの画面が無いので、[Workers 向けのビルドに対して流す](#workers-向けのビルドに対して流す)ときに外すためです。
 
 | プロジェクト | デバイス | 認証状態 | 対象タグ |
 | --- | --- | --- | --- |
@@ -74,6 +77,7 @@ npx playwright show-report
 | `desktop-admin` | Desktop Chrome | 管理者 | `@admin`（`@mobile` 除く） |
 | `mobile-public` | Pixel 5 | 未認証 | `@public` かつ `@mobile` |
 | `mobile-user` | Pixel 5 | 一般ユーザー | `@user` かつ `@mobile` |
+| `workers-public` | Desktop Chrome | 未認証 | `@public`（`@mobile`・`@dev-login` 除く）。`E2E_TARGET=workers` のときだけあり、そのときはこれだけになる |
 
 ```bash
 npm run e2e -- --project=desktop-public
@@ -85,9 +89,28 @@ npm run e2e -- --project=desktop-public
 > **新しいテストを書いたら必ずタグを付けてください。** タグがないとどのプロジェクトにも拾われず、
 > 実行されないまま気づかれません。
 
+### Workers 向けのビルドに対して流す
+
+`npm run e2e` は `next dev`（Node.js）に対して流すので、本番（Cloudflare Workers）と同じ Workers 用のビルドと workerd の組み合わせは確かめられません。
+`E2E_TARGET=workers` を付けると、Workers 向けのビルドを手元の workerd（`opennextjs-cloudflare preview`、:8787）で動かし、
+未認証のテスト（`workers-public`）だけを流します。CI では `playwright.yml` の `e2e (workers)` が毎回流します。
+
+```bash
+npx supabase start                   # DB はローカルの Supabase に繋ぐ（wrangler.jsonc の localConnectionString）
+npx @opennextjs/cloudflare build     # 先にビルドする（playwright.config.ts はビルドしない）
+E2E_TARGET=workers npm run e2e
+```
+
+- 本番と同じビルドには開発用のログイン画面（`/signin/dev`）が無いので、ログインが要るテスト（`@user` / `@admin`）と `@dev-login` は流せません
+- 実行時の変数は、ビルドのときに Worker に埋め込まれた `.env.local` の値が使われます（[deployment.md](../04-operations/deployment.md#手元で動かす)）。
+  `.env.local` やコードを変えたら、ビルドし直してください
+- CI 以外では、:8787 で既にプレビュー（`npm run preview` など）が動いていればそれに対して流します。ビルドし直したら起動し直してください
+- `E2E_TARGET` に `dev`・`workers` 以外の値を入れると、設定を読むところで止まります
+
 ### AI判定のモック
 
-`webServer.env` で以下を強制します。
+`webServer.env` で以下を強制します（`E2E_TARGET=workers` のときは効きません。Worker はビルドのときに埋め込まれた `.env.local` の値を使い、
+CI ではそこに `AI_PROVIDER=mock` を書いています。未認証のテストは AI 判定を呼びません）。
 
 ```
 AI_PROVIDER=mock
@@ -137,10 +160,10 @@ RLS・ストレージポリシー・一意インデックスを**カタログか
 | ワークフロー | トリガー | 内容 |
 | --- | --- | --- |
 | `pull_request.yml`（Check） | develop への PR、全ブランチへの push | `npm audit` / ESLint（reviewdog） / Vitest + Codecov / ビルド / Workers 向けのビルドと Worker の大きさ（[deployment.md](../04-operations/deployment.md#workers-build-ジョブが落ちたとき)） |
-| `playwright.yml` | main・master・develop への push / PR | Supabase 起動 → **pgTAP** → Prisma generate → E2E |
+| `playwright.yml` | main・master・develop への push / PR | 2つの組で流す。`e2e (dev)`: Supabase 起動 → **pgTAP** → Prisma generate → E2E（全プロジェクト）。`e2e (workers)`: Supabase 起動 → Prisma generate → Workers 向けのビルド → E2E（`workers-public`） |
 
-Playwright ジョブは **pgTAP をブラウザインストールより先に実行**して早期に失敗させます。
-E2E レポートは失敗時もアーティファクトとして保存されます。
+Playwright ジョブは **pgTAP をブラウザインストールより先に実行**して早期に失敗させます（dev の組だけ）。
+E2E レポートは失敗時もアーティファクトとして保存されます（`playwright-report-dev` / `playwright-report-workers`）。
 
 詳細は [../04-operations/deployment.md](../04-operations/deployment.md) を参照してください。
 

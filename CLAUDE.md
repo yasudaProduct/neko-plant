@@ -143,7 +143,7 @@ Vercelのボディ上限を避けるため、**ブラウザから Supabase Stora
 
 ### テスト戦略
 - Server Actions は Vitest でユニットテスト（Prisma/Supabase はモック）。core はモックの db を引数で渡してテストする
-- 重要なユーザーフローは Playwright E2E。**タグ（`@public` / `@user` / `@admin` / `@mobile`）で振り分ける**ため、新規テストには必ずタグを付ける
+- 重要なユーザーフローは Playwright E2E。**タグ（`@public` / `@user` / `@admin` / `@mobile`）で振り分ける**ため、新規テストには必ずタグを付ける。開発用のログイン画面（`/signin/dev`）を使うテストには `@dev-login` も付ける（Workers 向けのビルドに対する E2E から外すため）
 - RLS・ストレージポリシーは pgTAP で退行を検知
 → [doc/02-development/testing.md](./doc/02-development/testing.md)
 

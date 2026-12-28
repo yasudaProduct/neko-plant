@@ -47,7 +47,9 @@ test.describe('保護ページのアクセス制御 @public', () => {
     });
   }
 
-  test('保護ページ経由でログインするとホームに遷移する', async ({ page }) => {
+  // 開発用のログイン画面（/signin/dev）を使う。本番と同じビルドには無い画面なので、
+  // @dev-login を付けて Workers 向けのビルドに対する E2E（workers-public）から外す
+  test('保護ページ経由でログインするとホームに遷移する @dev-login', async ({ page }) => {
     const email = process.env.E2E_TEST_USER_ADDRESS;
     const password = process.env.E2E_TEST_USER_PASSWORD;
     if (!email || !password) throw new Error('E2E_TEST_USER_ADDRESS/PASSWORD が未設定です');

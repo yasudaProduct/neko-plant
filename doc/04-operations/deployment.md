@@ -171,19 +171,42 @@ Cloudflare の上限は圧縮前の 64 MiB だけで、圧縮後の上限はあ�
 移行先で Playwright 1.58 のブラウザインストールが失敗したため）。OS を上げるときは Playwright と
 Supabase CLI がその OS に対応しているかを先に確認する。
 
+同じ手順を2つの組（matrix）で流します。片方が落ちても、もう片方は最後まで流れます（`fail-fast: false`）。
+
+| 組 | E2E を流す相手 | 流すテスト |
+| --- | --- | --- |
+| `e2e (dev)` | `next dev`（Node.js） | 全部のプロジェクト。pgTAP もこちらだけで流す |
+| `e2e (workers)` | 本番と同じ Workers 向けのビルドを、workerd（`opennextjs-cloudflare preview`）で動かしたもの | 未認証のテスト（`workers-public`。[testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)） |
+
 1. Supabase CLI（2.109.1）をインストール
 2. `supabase start`（studio, edge-runtime, imgproxy, mailpit を除外）
 3. API のヘルスチェック待ち
-4. **`supabase test db`（pgTAP）** ← ブラウザインストールより先に実行して早期失敗させる
+4. **`supabase test db`（pgTAP）** ← dev の組だけ。ブラウザインストールより先に実行して早期失敗させる
 5. `supabase status` から接続情報を取得し `.env.local` を生成（`AI_PROVIDER=mock`）
 6. `prisma generate`
-7. Playwright ブラウザをインストール（`playwright.config.ts` のプロジェクトは Desktop Chrome / Pixel 5 のみのため chromium だけ）
-8. `npm run e2e`
-9. レポートをアーティファクトとして保存（失敗時も）
+7. `npx @opennextjs/cloudflare build` ← workers の組だけ。`.env.local` の値は Worker に埋め込まれ、実行時の変数として使われる
+8. Playwright ブラウザをインストール（`playwright.config.ts` のプロジェクトは Desktop Chrome / Pixel 5 のみのため chromium だけ）
+9. `npm run e2e`（`E2E_TARGET` に組の名前を渡す）
+10. レポートをアーティファクトとして保存（失敗時も。`playwright-report-dev` / `playwright-report-workers`）
 
 スキーマと RLS/ストレージポリシーは `supabase start` 時に全マイグレーションが適用されるため、
 **壊れたマイグレーションはここで検知**されます。実データのシードは Playwright の
 `globalSetup`（`e2e/global-setup.ts` → `scripts/e2e-seed.ts`）が行います。
+workers の組では、ビルドがシードより先に走ります。ビルドのときに DB の中身から作られて残るのは sitemap（1時間ごとに作り直す）だけで、
+E2E はそれを見ていないので、順番の影響はありません。
+
+#### `e2e (workers)` が落ちたとき
+
+まず、`e2e (dev)` でも同じテストが落ちていないかを見ます。
+
+- **`e2e (dev)` でも同じテストが落ちている**: アプリかテストの問題です。いつもどおり直します
+- **`e2e (workers)` だけで落ちている**: Workers の上でだけ起きる問題です（OpenNext・workerd・Workers 用の Prisma の生成物・Hyperdrive・Images など）。
+  本番でも同じことが起きるおそれがあるので、テストを外さずに原因を調べます
+  1. アーティファクト `playwright-report-workers` で、落ちたテストの画面とエラーを見る
+  2. ジョブのログの `Run E2E tests` で、`[WebServer]` の行を見る。Worker の `console.error`（`reportError` の構造化ログを含む）は、ここに出る
+  3. 手元で再現する（[testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)）
+- **`Build for Workers` で落ちている**: Check の `workers-build` ジョブも落ちているはずです。[`workers-build` ジョブが落ちたとき](#workers-build-ジョブが落ちたとき) を見ます
+- **webServer が起動しない**（`Timed out waiting 120000ms from config.webServer`）: ビルドの出力（`.open-next/`）が無いか、:8787 が使われています
 
 ### `supabase-deploy.yml`（Deploy Supabase）
 
@@ -333,6 +356,8 @@ npm run preview          # Workers 向けにビルドして、http://localhost:8
 - R2・D1・Images は手元の模擬（`.wrangler/` に保存）で動く
 - 本番のビルドなので、開発用のログイン（`/signin/dev`）は使えない。ログインが要る画面を手で確かめるときは、`next dev` でログインしてできた
   Cookie を使う（`localhost` の Cookie はポートをまたいで送られる）
+- 未認証の E2E（`workers-public`）は、`E2E_TARGET=workers npm run e2e` でこのプレビューに対して流せる。CI の `e2e (workers)` と同じ確認
+  （[testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)）
 
 CI の `workers-build` ジョブと同じ確認は、次で再現できます。**`wrangler deploy` には必ず `--dry-run` を付けます**
 （付けないと、wrangler にログインしていれば手元からデプロイされ、`.env.local` の値が Worker に入る）。

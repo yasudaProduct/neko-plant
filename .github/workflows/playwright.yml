@@ -46,12 +46,20 @@ jobs:
         run: |
           supabase start -x studio,edge-runtime,imgproxy,mailpit
 
+      # Supabase の API（:54321）の先で Auth が応答するのを待つ。supabase start はサービスの起動を確かめてから戻るので、
+      # ふつうは1回目で応答する。2分たっても応答が無ければ、あとのシードや E2E でわかりにくく落ちる前に、ここで止める。
+      # /health はローカルの Supabase には無い（404 になり、待ち切るまで進まない）ので使わない
       - name: Wait for Supabase API
         run: |
           for i in {1..60}; do
-            curl -sf http://127.0.0.1:54321/health && break
+            if curl -sf -o /dev/null http://127.0.0.1:54321/auth/v1/health; then
+              echo "Supabase の API が応答しました（${i} 回目）"
+              exit 0
+            fi
             sleep 2
           done
+          echo "::error::Supabase の API（/auth/v1/health）が2分たっても応答しませんでした"
+          exit 1
 
       # RLS・ストレージポリシーの pgTAP テスト（マイグレーション適用済みのローカルDBに対して実行）
       # Playwright のブラウザインストールや E2E より先に実行して早期に失敗させる。

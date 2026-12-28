@@ -180,7 +180,7 @@ Supabase CLI がその OS に対応しているかを先に確認する。
 
 1. Supabase CLI（2.109.1）をインストール
 2. `supabase start`（studio, edge-runtime, imgproxy, mailpit を除外）
-3. API のヘルスチェック待ち
+3. Supabase の API（`/auth/v1/health`）が応答するのを待つ。2分たっても応答が無ければ、ここで失敗させる（`/health` はローカルの Supabase には無く 404 になるので使わない）
 4. **`supabase test db`（pgTAP）** ← dev の組だけ。ブラウザインストールより先に実行して早期失敗させる
 5. `supabase status` から接続情報を取得し `.env.local` を生成（`AI_PROVIDER=mock`）
 6. `prisma generate`

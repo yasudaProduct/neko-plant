@@ -45,6 +45,7 @@ Vercel はメジャーしか選べないので、デプロイのビルドログ�
 | `lint` | reviewdog + ESLint（PRにインラインコメント） |
 | `unit-tests` | `npm run test:coverage` → Codecov アップロード + PRにカバレッジコメント |
 | `build` | `npm run build`（`lint` と `unit-tests` の成功後） |
+| `workers-build` | Cloudflare Workers 向けの確認（`lint` と `unit-tests` の成功後）。`npm run cf-typegen -- --check`（バインディングの型）→ `npx @opennextjs/cloudflare build` → `npx wrangler deploy --dry-run` で Worker の大きさを測り、圧縮前で 20 MiB を超えたら失敗。[落ちたとき](#workers-build-ジョブが落ちたとき) |
 
 `--omit=dev` にしているのは、devDependencies が本番ビルド成果物に含まれないためです。
 **本番に出荷される依存のみを high 以上でゲート**します。
@@ -130,6 +131,32 @@ CVE が採番されていないアドバイザリは `npm audit` の参照デー
 Next.js 16 に上げたときに外した。16.5.2 は `sharp` を `^0.35.6`、`postcss` を `8.5.23` で指定していて、どちらも修正版
 （`sharp` は librsvg の脆弱性 CVE-2026-96889 / GHSA-wq5f-xc86-pv6w を直した 0.35.5、`postcss` は 8.5.18）以上になっている。
 Next.js を更新するときは `npm ls sharp postcss` で解決結果を確かめ、修正前の版に戻っていたら `overrides` で押し込む。
+
+#### `workers-build` ジョブが落ちたとき
+
+Cloudflare Workers（移行中。[下の節](#cloudflare-workers移行中)）向けのビルドを、PR の段階で確かめるジョブです（2026-12-28 に足した）。
+develop にマージすると Workers Builds が同じビルドをして `cf.neko-and-plant.com` に出すので、ここで落ちる変更はマージしません。
+
+| 落ちたステップ | 原因と直し方 |
+| --- | --- |
+| `Check Binding Types` | `wrangler.jsonc` のバインディングと `cloudflare-env.d.ts` が合っていない。`npm run cf-typegen` で作り直してコミットする。ビルドの出力（`.open-next/`）があると型が変わるので、このステップはビルドの前に置いている |
+| `Build for Workers` | Workers 向けのビルドだけが通らない。`npx @opennextjs/cloudflare build`（か `npm run preview`）で手元で再現する。Vercel 向けの `build` ジョブとは、Prisma の生成物と Turbopack の設定が違う（[database.md](./database.md#workers-向けのビルド)） |
+| `Check Worker Size` | Worker（圧縮前）が上限の目安（`pull_request.yml` の `WORKER_SIZE_LIMIT_KIB`。20 MiB）を超えた。まず、何が大きくなったかを調べる（下）。wrangler 自体が失敗したとき（`wrangler.jsonc` の誤りなど）と、wrangler の更新で出力の形が変わって `Total Upload` の行を読めないときも、このステップで落ちる（後者はエラーの文で分かるので、読み取りの式を直す） |
+
+Worker の大きさは、Actions の実行結果のページ（Summary）に毎回出ます。2026-12-28 の時点で 13,807 KiB（gzip 3,312 KiB）です。
+Cloudflare の上限は圧縮前の 64 MiB だけで、圧縮後の上限はありません（2026-12-28 に [Limits](https://developers.cloudflare.com/workers/platform/limits/#worker-size) で確認）。
+20 MiB は、上限に当たる前に変化に気づくための目安です。大きくなったときは、次を疑います。
+
+- Turbopack の追跡が広がって、Worker に要らないファイルが入った（移行計画の [P9](../05-backlog/cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)。Next.js 16.5.1 で 58.2 MiB になった）
+- 大きな依存を、サーバー側で読み込むようになった
+
+手元で同じビルドをして `npx wrangler deploy --dry-run --outdir .wrangler/dry-run` を実行すると、Worker に入るファイルが `.wrangler/dry-run` に出るので、
+大きいものから見る（[手元で動かす](#手元で動かす)）。2026-12-28 の時点では `worker.js` が 10,451 KiB、Prisma のクエリコンパイラの Wasm が 3,357 KiB で、
+この2つの合計が `Total Upload` になる（`worker.js.map` は送られないので数えない）。
+大きくなった理由がまっとうなら `WORKER_SIZE_LIMIT_KIB` を上げ、理由をコミットに書きます。
+
+起動時間（上限 1 秒）は、Cloudflare に送らないと測れないので、このジョブでは確かめません。Workers Builds のデプロイのログに毎回出て
+（2026-12-27 の最初のデプロイで 166 ms）、1 秒を超えるとデプロイが失敗します。
 
 ### `playwright.yml`（Playwright Tests）
 
@@ -280,7 +307,9 @@ Cloudflare の Git 連携（Workers Builds）が、**`develop` への push（マ
 - コマンドは scope 付きの `@opennextjs/cloudflare` で書く。scope の無い `opennextjs-cloudflare` は npm で OpenNext の管理者とは別の人が押さえている名前で、
   依存が入っていないときに `npx` がそちらを取ってくるため（`package.json` のスクリプトは依存のコマンドを直接使うので、そのままでよい）
 - ビルドの結果とログは、Worker の Deployments タブの下にある View build history で見る（ログは90日残る）。
-  ダッシュボードや Deploy Hook から始めたビルドは、GitHub のコミットにチェックを付けない
+  push（develop へのマージ）で始まったビルドは、コミットに `Workers Builds: neko-plant` のチェックを付ける（2026-12-28 に確認）。
+  ダッシュボードや Deploy Hook から始めたビルドは、チェックを付けない
+- PR の段階では、CI の `workers-build` ジョブが同じビルドを確かめる（[落ちたとき](#workers-build-ジョブが落ちたとき)）
 - コードを変えずにビルドし直す（ビルドの変数を変えたときなど）には、ビルドの履歴の「…」から Retry build を使うか、Deploy Hook を呼ぶ。
   Deploy Hook は Settings → Builds → Deploy Hooks で、名前とブランチを決めて作り、表示された URL に `curl -X POST "<URL>"` を送る。
   **URL を知っていれば誰でもビルドを始められる**ので、人に渡したりコミットしたりしない。使い終わったら消す（いつでも作り直せる）
@@ -299,6 +328,17 @@ npm run preview          # Workers 向けにビルドして、http://localhost:8
 - R2・D1・Images は手元の模擬（`.wrangler/` に保存）で動く
 - 本番のビルドなので、開発用のログイン（`/signin/dev`）は使えない。ログインが要る画面を手で確かめるときは、`next dev` でログインしてできた
   Cookie を使う（`localhost` の Cookie はポートをまたいで送られる）
+
+CI の `workers-build` ジョブと同じ確認は、次で再現できます。**`wrangler deploy` には必ず `--dry-run` を付けます**
+（付けないと、wrangler にログインしていれば手元からデプロイされ、`.env.local` の値が Worker に入る）。
+
+```bash
+npm run cf-typegen -- --check                               # バインディングの型。ビルドの出力を消してから確かめる
+npx @opennextjs/cloudflare build                            # Workers 向けのビルド
+npx wrangler deploy --dry-run --outdir .wrangler/dry-run    # Total Upload が圧縮前の大きさ。Worker に入るファイルが .wrangler/dry-run に出る
+```
+
+`.wrangler/dry-run` の `worker.js` には `.env.local` の値も入るので、人に渡さない（`.wrangler/` は `.gitignore` に入っている）。
 
 ### 分かっていること
 

@@ -136,7 +136,7 @@ RLS・ストレージポリシー・一意インデックスを**カタログか
 
 | ワークフロー | トリガー | 内容 |
 | --- | --- | --- |
-| `pull_request.yml`（Check） | develop への PR、全ブランチへの push | `npm audit` / ESLint（reviewdog） / Vitest + Codecov / ビルド |
+| `pull_request.yml`（Check） | develop への PR、全ブランチへの push | `npm audit` / ESLint（reviewdog） / Vitest + Codecov / ビルド / Workers 向けのビルドと Worker の大きさ（[deployment.md](../04-operations/deployment.md#workers-build-ジョブが落ちたとき)） |
 | `playwright.yml` | main・master・develop への push / PR | Supabase 起動 → **pgTAP** → Prisma generate → E2E |
 
 Playwright ジョブは **pgTAP をブラウザインストールより先に実行**して早期に失敗させます。

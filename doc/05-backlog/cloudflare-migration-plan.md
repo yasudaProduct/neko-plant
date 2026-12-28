@@ -328,7 +328,7 @@ Next.js 15 のセキュリティ修正は 2027-01-31 で終わり、移行の前
   どちらの案でも、**CI で OpenNext のビルドを workerd の上で動かして確かめる**べきなので、Phase 3 の「[CI への追加](#ci-への追加)」で入れます
 - 追跡の除外は Workers 用のビルドだけに限り、理由と元の不具合をコードのコメントに書く。Next.js に報告し、直ったら外す。
   サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す（今は使っていないことを確かめた）
-- **Worker の大きさを CI で確かめる。** 今回は手で測って気づいたので、同じことが起きたら CI で止まるようにする（「CI への追加」）
+- **Worker の大きさを CI で確かめる。** 今回は手で測って気づいたので、同じことが起きたら CI で止まるようにする（「CI への追加」。2026-12-28 に 2-3 で入れた）
 
 差し替えは Workers 用のビルドにしか影響しないので、当初 Phase 1 に置いた「1-6. アプリの Prisma の生成物を Workers 用にする」は、
 Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel で先に確かめる意味もなくなりました。
@@ -523,8 +523,8 @@ Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）
 
 ### Phase 2: Cloudflare 側の環境構築（1〜1.5日）
 
-> **2026-12-27 の時点**: 2-1・2-2・2-4 を済ませ、Workers Builds で develop を `cf.neko-and-plant.com`（Access の内側）に出しました。
-> 2-3 は、3つ目の PR（CI に Workers 用のビルドと Worker の大きさの確認を足す）が残っています。これは Phase 3 の検証と並べて進めます。
+> **2026-12-28 の時点**: 2-1・2-2・2-4 を済ませ（2026-12-27）、Workers Builds で develop を `cf.neko-and-plant.com`（Access の内側）に出しています。
+> 2-3 の3つ目（CI に Workers 用のビルドと Worker の大きさの確認を足す）は、2026-12-28 に PR を出しました。これで Phase 2 の作業は揃い、次は Phase 3 の検証です。
 
 #### 2-1. アカウントと DNS
 
@@ -580,7 +580,7 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 1. Workers 用のビルドで Prisma の生成物を差し替える（下の「Workers 用のビルドで Prisma の生成物を差し替える」）。Cloudflare の準備がなくてもできるので最初に入れる
 2. OpenNext と Wrangler を入れ、`getPrisma()` に Workers の経路を足す（残りの項目）。2-2 のリソースの ID が揃ってから
-3. CI に Workers 用のビルドと Worker の大きさの確認を足す（Phase 3 の「[CI への追加](#ci-への追加)」の一部を前に出す）
+3. CI に Workers 用のビルドと Worker の大きさの確認を足す（Phase 3 の「[CI への追加](#ci-への追加)」の一部を前に出す）。**2026-12-28 に PR を出した**（下の「3つ目の PR」）
 
 > **2つ目の PR（2026-12-26）**: 下の案どおりに入れ、次の点を変えました。手元の確認の結果も下にまとめます。
 >
@@ -612,6 +612,20 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 >   それを使う1件は除いた）。投稿・いいね・管理画面を含む。D1 に `revalidatePath` の記録が残った。`next dev` に向けた E2E（64 件）とユニットテスト（624 件）も通った
 > - **分かったこと**: `next/image` の最適化の応答には、元の画像の `Cache-Control` に `immutable` があるときしか `Cache-Control` が付かない（OpenNext の作り）。
 >   Supabase Storage の画像には付かないので、同じ画像でも毎回変換が走る。Phase 3 で応答時間を測って、キャッシュの要否を決める（V8）
+
+> **3つ目の PR（2026-12-28）**: `pull_request.yml` に `workers-build` ジョブを足しました（[deployment.md](../04-operations/deployment.md#workers-build-ジョブが落ちたとき)）。
+> `lint` と `unit-tests` の後に、次の順で動きます。
+>
+> 1. バインディングの型の確認（`npm run cf-typegen -- --check`）。`wrangler.jsonc` を変えて `cloudflare-env.d.ts` を作り直し忘れたら落ちる。
+>    ビルドの出力（`.open-next/`）があると型が変わり必ず落ちるので、ビルドの前に置いた
+> 2. Workers 用のビルド（Workers Builds と同じ `npx @opennextjs/cloudflare build`）
+> 3. Worker の大きさの確認。`npx wrangler deploy --dry-run` の `Total Upload`（圧縮前）が **20 MiB** を超えたら落とし、値は実行結果のページ（Summary）に出す。
+>    Cloudflare の上限は圧縮前の 64 MiB だけ（P1）なので、20 MiB は P9 のような膨らみに上限より前に気づくための目安
+>
+> - 手元で確かめた結果: dry-run は Cloudflare のアカウントが無くても動き、2 秒で終わる。13,807 KiB（gzip 3,312 KiB）で、Workers Builds のビルドとほぼ同じ。
+>   上限を下げると落ちること、wrangler の出力に色が付いていても読めること、大きさの行が無いときと wrangler が失敗したときに落ちることも確かめた
+> - 起動時間は Cloudflare に送らないと測れないので入れていない（Workers Builds のデプロイのログに毎回出て、1 秒を超えるとデプロイが失敗する）
+> - 「CI への追加」の3つ目（workerd の上での E2E）は、Phase 3 で実行時間を見て決める
 
 - `dependencies` に `@opennextjs/cloudflare`、`devDependencies` に `wrangler` を追加する（当初の案は両方とも devDependencies）
 - `wrangler.jsonc`
@@ -787,7 +801,9 @@ Access を通らずに入れる入口にもなるためです。PR ごとの確�
    初めてのときだけ反映を待つ。そのあと、Access のログイン画面が先に出ること、ログインのあとで `/api/health` が `{"status":"ok","database":"ok"}` を返すこと
    （Hyperdrive から本番の DB に繋がる）を確かめた
 
-push で始まるビルド（develop へのマージ）が動くことと、そのときに GitHub のコミットにチェックが付くかは、この記録を develop にマージしたときに確かめます。
+push で始まるビルドは、2026-12-28 にこの記録（[#167](https://github.com/yasudaProduct/neko-plant/pull/167)）を develop にマージしたときに確かめました。
+マージから十数秒でビルドが始まり、約2分で成功して、マージコミットに `Workers Builds: neko-plant` のチェックが付きました
+（Deploy Hook で始めたビルドと違い、結果を GitHub でも見られる）。
 
 ### Phase 3: 検証（1〜2日）
 
@@ -827,12 +843,12 @@ push で始まるビルド（develop へのマージ）が動くことと、そ�
 
 #### CI への追加
 
-`pull_request.yml` に次のジョブを足します。
+`pull_request.yml` に次のジョブを足します。1つ目と2つ目は、2-3 の3つ目の PR で前に出しました（2026-12-28。`workers-build` ジョブ）。
 
-- `opennextjs-cloudflare build` で、Worker のバンドルが作れなくなる変更を PR の段階で止める
+- `opennextjs-cloudflare build` で、Worker のバンドルが作れなくなる変更を PR の段階で止める（**2-3 で入れた**）
 - **Worker の大きさを確かめる**。`wrangler deploy --dry-run` の大きさが決めた値（例: 非圧縮 20 MiB。PoC では 13.2 MiB）を超えたら失敗させる。
-  P9 の Turbopack の不具合のように、ビルドは通るのに Worker だけが膨らむ変化を自動で止めるため
-- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
+  P9 の Turbopack の不具合のように、ビルドは通るのに Worker だけが膨らむ変化を自動で止めるため（**2-3 で入れた**。上限の目安は 20 MiB にした）
+- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**（残り）。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
   本番と同じ Workers 用の生成物と workerd の組み合わせは、このジョブでしか毎回は確かめられない（P9）。
   Playwright の `@public` タグをそのまま流すか、数ページの確認に絞るかは、実行時間を見て決める
 
@@ -925,7 +941,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | --- | --- | --- |
 | Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある）。Workers Builds の最初のデプロイ（2026-12-27）では、Worker は 13,806 KiB（gzip 3,312 KiB）、起動時間は 166 ms だった |
 | Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Workers 用のビルドのときだけ Workers 用の生成物に差し替える（P9。2-3）。PoC の `preview` で主要ページと Server Action が動くことを確かめた。CI で OpenNext のビルドを workerd の上で動かして、毎回確かめる（Phase 3 の「CI への追加」） |
-| Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる。Next.js に報告し、直ったら除外を外す |
+| Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる（2-3 で入れた。圧縮前で 20 MiB を超えたら失敗）。Next.js に報告し、直ったら除外を外す |
 | Next.js 16 で Turbopack が既定のビルドになる | 本番の表示や動作が webpack のときと変わる | 1-5 を単独の PR にし、CI と Vercel のプレビュー・本番で確かめる（2026-12-18 に本番に出し、確かめた） |
 | Prisma のクライアントをリクエスト間で共有してしまう | 本番で断続的にクエリが失敗する | Phase 1-2 で呼び出しを `getPrisma()` に一本化し、Phase 2-3 で Workers 用の経路を足す。Workers で context が取れないときはエラーにする |
 | core の切り出し（Phase 1-2）で動作が変わる | 認可の漏れ、表示の崩れ | ドメインごとに PR を分け、既存のユニットテストと E2E を通す。認可は core の中で行い、core のテストで確かめる |

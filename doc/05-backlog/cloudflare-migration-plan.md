@@ -853,9 +853,14 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
   本番と同じ Workers 用の生成物と workerd の組み合わせは、このジョブでしか毎回は確かめられない（P9）。
   実行時間が短かったので、Playwright の `@public` をそのまま流すことにした。`playwright.yml` を2つの組（`e2e (dev)` / `e2e (workers)`）にして並べて流すので、
   PR の待ち時間はほとんど延びない。手元では 32 件が 57 秒で通った（`/plants` の「もっと見る」で、未認証で呼べる Server Action の検索も通る）。
-  開発用のログイン画面（`/signin/dev`）を使う1件は、本番と同じビルドには無い画面なので、`@dev-login` を付けて外した。
-  ログインが要る Server Action（投稿・いいね・削除など）は、本番と同じビルドで使えるログインの手段がテストの準備に無いので、まだ流せない。
-  流すには、Supabase の API でログインして Cookie を作る準備を足す（別の PR）。それまでは、Phase 3 のブラウザでの確認（V3〜V5）で見る
+  開発用のログイン画面（`/signin/dev`）を使う1件は、本番と同じビルドではログインできない画面なので、`@dev-login` を付けて外した。
+  ログインが要る Server Action（投稿・いいね・削除など）は、続く PR で足した（2026-12-28）。本番と同じビルドでは `/signin/dev` でログインできないので、
+  テストの準備で Supabase の API にログインし、アプリと同じ `@supabase/ssr` に作らせた Cookie をブラウザに入れる（`e2e/auth-api.setup.ts`）。
+  `@user` の 24 件と `@admin` の 5 件が加わり、手元では準備の 2 件を含めて 63 件が 2.1 分で通った。
+  AI 判定の設定（mock と上限）は、dev の組では Playwright が `next dev` に渡しているが Worker には届かないので、プレビューの `--var` で渡す
+  （渡さずに流すと、投稿フローの 3 件が本番向けの上限（1分に10回）に掛かって落ちた）。
+  手元の workerd では、AI は mock、DB と Storage は手元の Supabase なので、本物の AI（Gemini）・Hyperdrive・本番の Supabase との組み合わせは、
+  これまでどおり Phase 3 のブラウザでの確認（V3〜V5）で見る
 
 ### Phase 4: 本番の切替（0.5日 + 監視）
 

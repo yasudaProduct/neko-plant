@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test';
  * E2E を流す相手（環境変数 E2E_TARGET）。→ doc/02-development/testing.md
  * - dev（既定）: `next dev` を :3001 で起動し、全部のプロジェクトを流す
  * - workers: 本番と同じ Workers 向けのビルドを workerd（`opennextjs-cloudflare preview`、:8787）で動かし、
- *   未認証のテスト（workers-public）だけを流す。ビルドはしないので、先に `npx @opennextjs/cloudflare build` を済ませておく
+ *   デスクトップのテスト（未認証・一般ユーザー・管理者）を流す。ビルドはしないので、先に `npx @opennextjs/cloudflare build` を済ませておく
  */
 const target = process.env.E2E_TARGET ?? 'dev';
 if (target !== 'dev' && target !== 'workers') {
@@ -12,23 +12,57 @@ if (target !== 'dev' && target !== 'workers') {
 }
 const isWorkers = target === 'workers';
 
-// 本番と同じビルドには開発用のログイン画面（/signin/dev）が無い。そのため、ログインが要るテスト（@user・@admin）と、
-// その画面を使うテスト（@dev-login）は流せない
+// AI 判定は mock にする（費用が掛からない）。テストの数やリトライで、本番向けの上限
+// （src/core/plant-identification/limits.ts）に掛からないよう緩める。
+// dev は next dev の環境変数で、workers はプレビューの --var で渡す（Worker に埋め込まれた .env.local の値より優先される）
+const e2eAiVars = {
+  AI_PROVIDER: 'mock',
+  AI_IDENTIFY_RATE_LIMIT_PER_MINUTE: '1000',
+  AI_IDENTIFY_RATE_LIMIT_PER_DAY: '10000',
+};
+
+// 本番と同じビルドでは、開発用のログイン画面（/signin/dev）でログインできない。そのため、ログインの準備は
+// Supabase の API で行い（auth-api.setup.ts）、その画面を使うテスト（@dev-login）は流さない。
+// 画面の幅で変わるテスト（@mobile）は、動かす環境（Node.js か workerd か）に左右されないので、dev だけで流す
 const workersProjects = [
+  // セットアップ
+  { name: 'workers-auth', testMatch: 'auth-api.setup.ts' },
+  // 未認証
   {
     name: 'workers-public',
     use: { ...devices['Desktop Chrome'] },
     grep: /@public/,
     grepInvert: /@mobile|@dev-login/,
   },
+  // 一般ユーザー
+  {
+    name: 'workers-user',
+    use: { ...devices['Desktop Chrome'], storageState: 'playwright/.auth/user.json' },
+    dependencies: ['workers-auth'],
+    grep: /@user/,
+    grepInvert: /@mobile|@dev-login/,
+  },
+  // 管理者
+  {
+    name: 'workers-admin',
+    use: { ...devices['Desktop Chrome'], storageState: 'playwright/.auth/admin.json' },
+    dependencies: ['workers-auth'],
+    grep: /@admin/,
+    grepInvert: /@mobile|@dev-login/,
+  },
 ];
 
-// 実行時の変数は、ビルドのときに Worker に埋め込まれた .env.local の値が使われる。
-// :8787 は wrangler の既定のポート。dev サーバー（:3001）とぶつからず、手元で `npm run preview` が動いていればそれを使う
+// 実行時の変数は、ビルドのときに Worker に埋め込まれた .env.local の値が使われる（AI 判定の設定だけは上の値で上書きする）。
+// :8787 は wrangler の既定のポートで、dev サーバー（:3001）とぶつからない。
+// 手元で動いているプレビュー（`npm run preview` など）は使い回さない。AI 判定の設定が .env.local のままなので、本物の AI を呼ぶことがある。
+// :8787 が使われていると、テストを始める前に止まる（先にそのプレビューを止めておく）
 const workersServer = {
-  command: 'npx @opennextjs/cloudflare preview --port 8787',
+  command: [
+    'npx @opennextjs/cloudflare preview --port 8787',
+    ...Object.entries(e2eAiVars).map(([key, value]) => `--var ${key}:${value}`),
+  ].join(' '),
   url: 'http://localhost:8787',
-  reuseExistingServer: !process.env.CI,
+  reuseExistingServer: false,
   timeout: 2 * 60 * 1000,
   env: { WRANGLER_SEND_METRICS: 'false' },
 };
@@ -154,12 +188,8 @@ export default defineConfig({
       if (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) env.NEXT_PUBLIC_SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       if (process.env.SUPABASE_SERVICE_ROLE_KEY) env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (process.env.DATABASE_URL) env.DATABASE_URL = process.env.DATABASE_URL;
-      env.AI_PROVIDER = 'mock';
-      // AI判定はmockでコストが発生しないため、テスト数やリトライで
-      // 本番向けのレート制限(5回/分)に掛からないよう緩める
-      env.AI_IDENTIFY_RATE_LIMIT_PER_MINUTE = '1000';
-      env.AI_IDENTIFY_RATE_LIMIT_PER_DAY = '10000';
-      return env;
+      // AI 判定の設定（上の e2eAiVars）
+      return { ...env, ...e2eAiVars };
     })(),
   },
 });

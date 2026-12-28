@@ -176,7 +176,7 @@ Supabase CLI がその OS に対応しているかを先に確認する。
 | 組 | E2E を流す相手 | 流すテスト |
 | --- | --- | --- |
 | `e2e (dev)` | `next dev`（Node.js） | 全部のプロジェクト。pgTAP もこちらだけで流す |
-| `e2e (workers)` | 本番と同じ Workers 向けのビルドを、workerd（`opennextjs-cloudflare preview`）で動かしたもの | 未認証のテスト（`workers-public`。[testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)） |
+| `e2e (workers)` | 本番と同じ Workers 向けのビルドを、workerd（`opennextjs-cloudflare preview`）で動かしたもの | デスクトップのテスト（未認証・一般ユーザー・管理者。`@mobile` と `@dev-login` は除く。ログインは Supabase の API で行う。[testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)） |
 
 1. Supabase CLI（2.109.1）をインストール
 2. `supabase start`（studio, edge-runtime, imgproxy, mailpit を除外）
@@ -185,6 +185,7 @@ Supabase CLI がその OS に対応しているかを先に確認する。
 5. `supabase status` から接続情報を取得し `.env.local` を生成（`AI_PROVIDER=mock`）
 6. `prisma generate`
 7. `npx @opennextjs/cloudflare build` ← workers の組だけ。`.env.local` の値は Worker に埋め込まれ、実行時の変数として使われる
+   （AI 判定の設定だけは、`playwright.config.ts` がプレビューの `--var` で上書きする）
 8. Playwright ブラウザをインストール（`playwright.config.ts` のプロジェクトは Desktop Chrome / Pixel 5 のみのため chromium だけ）
 9. `npm run e2e`（`E2E_TARGET` に組の名前を渡す）
 10. レポートをアーティファクトとして保存（失敗時も。`playwright-report-dev` / `playwright-report-workers`）
@@ -356,8 +357,9 @@ npm run preview          # Workers 向けにビルドして、http://localhost:8
 - R2・D1・Images は手元の模擬（`.wrangler/` に保存）で動く
 - 本番のビルドなので、開発用のログイン（`/signin/dev`）は使えない。ログインが要る画面を手で確かめるときは、`next dev` でログインしてできた
   Cookie を使う（`localhost` の Cookie はポートをまたいで送られる）
-- 未認証の E2E（`workers-public`）は、`E2E_TARGET=workers npm run e2e` でこのプレビューに対して流せる。CI の `e2e (workers)` と同じ確認
-  （[testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)）
+- `E2E_TARGET=workers npm run e2e` で、CI の `e2e (workers)` と同じ E2E を流せる。このプレビューは使い回さず、AI 判定を mock にした
+  プレビューを :8787 で起動し直して流すので、先にこのプレビューを止めておく（ビルドはそのまま使われる。
+  [testing.md](../02-development/testing.md#workers-向けのビルドに対して流す)）
 
 CI の `workers-build` ジョブと同じ確認は、次で再現できます。**`wrangler deploy` には必ず `--dry-run` を付けます**
 （付けないと、wrangler にログインしていれば手元からデプロイされ、`.env.local` の値が Worker に入る）。

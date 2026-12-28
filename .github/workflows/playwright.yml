@@ -8,7 +8,7 @@ jobs:
   e2e:
     # 同じ手順で2つの組を流す（→ doc/02-development/testing.md）。片方が落ちても、もう片方は最後まで流す
     # - dev: `next dev` に対して全部のプロジェクトを流す。pgTAP もこちらだけで流す
-    # - workers: 本番と同じ Workers 向けのビルドを workerd（opennextjs-cloudflare preview）で動かし、@public だけを流す
+    # - workers: 本番と同じ Workers 向けのビルドを workerd（opennextjs-cloudflare preview）で動かし、デスクトップのテスト（@public・@user・@admin）を流す
     strategy:
       fail-fast: false
       matrix:
@@ -101,7 +101,7 @@ jobs:
         run: npx prisma generate
 
       # workers の組だけ。Workers Builds と同じコマンドで、本番と同じビルドを作る。
-      # 上の .env.local の値は Worker に埋め込まれ、実行時の変数として使われる（AI_PROVIDER=mock など）。
+      # 上の .env.local の値は Worker に埋め込まれ、実行時の変数として使われる（AI 判定の設定は playwright.config.ts が --var で上書きする）。
       # 起動は playwright.config.ts の webServer（opennextjs-cloudflare preview）が行う
       - name: Build for Workers
         if: matrix.target == 'workers'

@@ -24,7 +24,7 @@
 | `npm run test:ui` | Vitest UI |
 | `npm run test:db` | pgTAP で RLS・ストレージポリシーを検証（要: `supabase start`） |
 | `npm run e2e` | Playwright E2E（:3001 で dev サーバーを自動起動） |
-| `E2E_TARGET=workers npm run e2e` | Workers 向けのビルドを :8787 の workerd（`opennextjs-cloudflare preview`）で動かし、未認証の E2E（`workers-public`）を流す。先に `npx @opennextjs/cloudflare build` でビルドしておく（[testing.md](./testing.md#workers-向けのビルドに対して流す)） |
+| `E2E_TARGET=workers npm run e2e` | Workers 向けのビルドを :8787 の workerd（`opennextjs-cloudflare preview`）で動かし、デスクトップの E2E（未認証・一般ユーザー・管理者）を流す。先に `npx @opennextjs/cloudflare build` でビルドし、:8787 で動いているプレビューは止めておく（[testing.md](./testing.md#workers-向けのビルドに対して流す)） |
 | `npm run e2e:ui` | Playwright UI モード |
 | `npm run seed:e2e` | E2E/開発用データを投入 |
 | `npx playwright install` | ブラウザのインストール（初回のみ） |

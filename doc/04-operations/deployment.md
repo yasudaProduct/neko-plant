@@ -39,6 +39,11 @@ Vercel はメジャーしか選べないので、デプロイのビルドログ�
 
 **トリガー**: develop への PR / 全ブランチへの push / 手動実行
 
+**環境変数**: GitHub Actions の秘密（Settings → Secrets and variables → Actions）から、`DATABASE_URL`・`NEXT_PUBLIC_SUPABASE_URL`・
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`・`SUPABASE_SERVICE_ROLE_KEY` を全ジョブに渡します。公開リポジトリなのでログは誰でも見られるため、
+秘密を足すときは CI で本当に要るかを確かめます。お知らせ（Notion）の `NOTION_API_KEY`・`NOTION_DATABASE_ID` は要らないので、2026-12-28 から渡していません。ビルドの途中の sitemap はお知らせを空にし、
+ログに `Missing NOTION_API_KEY environment variable` のエラーを出しますが、想定どおりでビルドは通ります（`playwright.yml` も同じく渡していない）。
+
 | ジョブ | 内容 |
 | --- | --- |
 | `security` | `npm audit --omit=dev --audit-level=high` |

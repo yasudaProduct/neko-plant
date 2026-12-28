@@ -12,6 +12,13 @@
     // Worker からの fetch を、同じゾーン宛てでもインターネット経由で送る（OpenNext の推奨）
     "global_fetch_strictly_public"
   ],
+  // Worker を、アクセスを受けた拠点ではなく、Supabase の DB（AWS の東京）に一番近い拠点で動かす。
+  // 1回の表示で DB に何度も続けて問い合わせるので、遠い拠点で動くと、問い合わせのたびに DB まで往復する。
+  // 静的ファイルは今までどおりアクセスを受けた拠点から返る。Supabase のリージョンを変えたら、ここも変える。
+  // 理由と確かめ方は deployment.md の「Worker を動かす場所」
+  "placement": {
+    "region": "aws:ap-northeast-1"
+  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"

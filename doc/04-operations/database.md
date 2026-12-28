@@ -220,6 +220,9 @@ Hyperdrive の設定（Cloudflare のダッシュボードで作成。ID は `wr
 | クエリのキャッシュ | 無効 | 投稿・いいねの直後に古い結果を返さないため |
 | 最大接続数 | 10 | Supabase の Free（Nano）の直接接続の上限は 60。Vercel の経路（Supavisor）と移行期間中は併用する |
 
+Hyperdrive は DB への接続を DB の近くで保ちますが、**問い合わせのたびの往復は、Worker の動いている場所と DB の距離で決まります**。
+このため Worker は、DB に一番近い拠点で動かしています（[deployment.md の「Worker を動かす場所」](./deployment.md#worker-を動かす場所)）。
+
 手元では、`wrangler.jsonc` の `localConnectionString` でローカルの Supabase（`127.0.0.1:54322`）に繋ぎます（`npm run preview`）。
 
 **DB のパスワードを変えるときは、Hyperdrive の設定も更新します。** Hyperdrive は作成時の接続文字列（パスワードを含む）を持っているので、

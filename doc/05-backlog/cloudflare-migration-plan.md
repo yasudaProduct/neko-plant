@@ -143,6 +143,9 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 **Notion のお知らせと sitemap に限られます**。Durable Objects を使うキューや、シャーディングしたタグキャッシュは、
 アクセスが増えてから検討すれば十分です。
 
+Worker は、アクセスを受けた拠点ではなく、Supabase の DB（東京）に一番近い拠点で動かします（`wrangler.jsonc` の `placement`。
+Phase 3 の[速度と制限の確認](#速度と制限の確認)で決めた）。
+
 ## 4. フェーズ別の作業
 
 ### Phase 0: 事前確認と PoC（0.5〜1日）
@@ -840,6 +843,23 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
   P6 は米国から測った値なので、両方とも日本から測り直して比べる（Vercel の Function は既に東京にあるので、速くなることは期待しない）
 - Workers のメトリクスで、リクエストあたりの CPU 時間が上限に対して十分に小さいか
 - Supabase 側の接続数（Hyperdrive のプールの上限が、Supabase のプランの最大接続数に収まっているか）
+
+2026-12-28 に日本から、P6 と同じ4ページを本番と cf. で交互に7回ずつ測りました（curl。中央値、単位は ms）。
+待ち時間は、TTFB から TLS が終わるまでの時間を引いたもの（サーバーの処理と、その先の往復）です。
+
+| ページ | 本番の TTFB | cf. の TTFB | 本番の待ち時間 | cf. の待ち時間 |
+| --- | --- | --- | --- | --- |
+| `/` | 992 | 1570 | 635 | 1234 |
+| `/plants` | 912 | 1360 | 656 | 1088 |
+| `/plants/27` | 842 | 1443 | 560 | 1130 |
+| `/posts/15` | 818 | 1942 | 546 | 1556 |
+
+- cf. が 0.4〜1.1 秒遅く、目安（Vercel より遅くならないこと）を満たさなかった
+- 日本から測ったが、本番と cf. の両方が Cloudflare の SJC（サンノゼ）に着いた（回線と Cloudflare の経路で決まる。本番も Cloudflare を通っている）。
+  本番は、その先の Vercel の Function が東京で動き、同じ東京の DB に問い合わせる。cf. の Worker は SJC でそのまま動くので、
+  DB に問い合わせるたびに東京と往復していた（Hyperdrive は接続を DB の近くで保つが、問い合わせの往復は Worker と DB の距離で決まる）
+- **Worker を DB の近くで動かす `placement`（`aws:ap-northeast-1`）を入れた**（[deployment.md](../04-operations/deployment.md#worker-を動かす場所)）。
+  入れたあとに同じ方法で測り直す
 
 #### CI への追加
 

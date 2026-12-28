@@ -5,7 +5,7 @@
 | 対象 | ホスティング | デプロイ契機 |
 | --- | --- | --- |
 | アプリ | Vercel | Vercel の Git 連携 |
-| アプリ（移行中の検証用） | Cloudflare Workers（`cf.neko-and-plant.com`、Cloudflare Access の内側） | Workers Builds（移行計画の 2-4 で設定する）。[下の節](#cloudflare-workers移行中) |
+| アプリ（移行中の検証用） | Cloudflare Workers（`cf.neko-and-plant.com`、Cloudflare Access の内側） | **develop へのマージ**で Workers Builds（[下の節](#デプロイworkers-builds)） |
 | データベース | Supabase（本番プロジェクトのみ） | main へのマージで GitHub Actions が `supabase db push` |
 
 アプリと DB の反映経路が**別々**である点に注意してください。
@@ -17,6 +17,7 @@ Vercel は `npm run vercel-build`（= `prisma generate && next build`）を使�
 `prisma generate` を挟むのは、Prisma Client がビルド時に必要なためです。
 生成物（`src/generated/prisma` と `src/generated/prisma-workers`）はコミットしないので、ビルドのたびにここで作り直します（[database.md](./database.md#prisma-の構成)）。
 Vercel のビルドは Workers 用の生成物（`prisma-workers`）を使いません（[database.md](./database.md#workers-向けのビルド)）。
+移行中の Cloudflare は、Workers Builds が `npx @opennextjs/cloudflare build` でビルドします（[下の節](#デプロイworkers-builds)）。
 
 ### Node.js のバージョン
 
@@ -176,10 +177,12 @@ feature/xxx ──▶ develop ──▶ main
                   │           ├──▶ Vercel が本番デプロイ
                   │           └──▶ GitHub Actions が supabase db push
                   │
-                  └──▶ Check + Playwright が走る
+                  ├──▶ Check + Playwright が走る
+                  └──▶ Workers Builds が cf.neko-and-plant.com にデプロイ（移行中の検証用）
 ```
 
 PR は `develop` 向けに作成します。`main` へのマージが本番反映のトリガーです。
+移行中は、`develop` へのマージで検証用の `cf.neko-and-plant.com` にもデプロイされます（本番の DB に繋がる。Access の内側）。
 
 ## リリース前チェックリスト
 
@@ -187,7 +190,8 @@ PR は `develop` 向けに作成します。`main` へのマージが本番反�
 2. マイグレーションを含む場合、`supabase db push --dry-run` の内容を確認した
 3. 破壊的なスキーマ変更の場合、アプリの新旧どちらのバージョンでも動くか検討した
 4. 新規テーブルがある場合、RLS と `supabase/tests/01_rls_structure.sql` を更新した
-5. 環境変数を追加した場合、**Vercel 側にも設定した**（`.env.example` だけでは本番に効きません）
+5. 環境変数を追加した場合、**Vercel 側にも設定した**（`.env.example` だけでは本番に効きません）。
+   移行中は Cloudflare 側（Workers Builds のビルドの変数か、Worker の変数とシークレット。[置き分け](#環境変数)）にも設定した
 
 ## 本番の環境変数
 
@@ -214,10 +218,12 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 ### 公開先
 
 - Worker `neko-plant` は、`cf.neko-and-plant.com`（`wrangler.jsonc` の `routes` のカスタムドメイン）だけで公開する。
-  **Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。最初のデプロイの前に設定する
+  **Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。2026-12-27 に、最初のデプロイの前に設定した
 - `workers.dev` のアドレスとプレビュー URL は無効にしてある（`workers_dev: false`・`preview_urls: false`）。Access を通らずに入れる入口を作らないため
 - Access は `cf.neko-and-plant.com` のホスト名で守る。アカウントの Workers をまとめて Access で守る設定は使わない。
   OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker（`open-next-cache-populate`）まで止まるため
+- Worker 単位の Access（Worker の Access タブ。Workers Builds の作る画面では「Cloudflare Access で保護」）も使わない。
+  その Worker のすべてのドメインにかかるので、本番に切り替えたときに外し忘れると、本番にもログインが要るようになる
 - **アカウントの workers.dev のサブドメインは登録しておく。** 補助の Worker は、デプロイのあいだだけ
   `open-next-cache-populate.<サブドメイン>.workers.dev` で動く（wrangler のリモートの開発セッション。`wrangler.jsonc` は読まないので、
   上の `workers_dev: false` は効かない）。サブドメインが無いと、Workers Builds のデプロイがキャッシュの書き込みで失敗する
@@ -246,11 +252,41 @@ sitemap へのアクセスは少ないので困りません。Durable Objects �
 
 ### 環境変数
 
-- `NEXT_PUBLIC_*` はビルドのときに JS に埋め込まれるので、Workers Builds のビルドの変数に置く。sitemap の事前生成で DB を読むので、`DATABASE_URL` もビルドの変数に要る
+- `NEXT_PUBLIC_*` はビルドのときに JS に埋め込まれるので、Workers Builds のビルドの変数に置く。sitemap の事前生成で DB とお知らせ（Notion）を読むので、
+  `DATABASE_URL` と `NOTION_API_KEY`・`NOTION_DATABASE_ID` もビルドの変数に要る（シークレットにする）
 - 実行時に読む変数とシークレットは、Worker の設定（ダッシュボード）に置く。置き分けは移行計画の [5. 環境変数](../05-backlog/cloudflare-migration-plan.md#5-環境変数の置き場)
 - **手元から `opennextjs-cloudflare deploy` / `upload` をしない。** OpenNext は `.env`・`.env.local`・`.env.production` などの中身を Worker に埋め込む
   （実行時の変数が優先され、無い変数だけ使われる）。手元から出すと `.env.local` の値が Worker に入るので、デプロイは Workers Builds だけで行う。
   このため `package.json` には `deploy` / `upload` のスクリプトを置いていない
+
+### デプロイ（Workers Builds）
+
+Cloudflare の Git 連携（Workers Builds）が、**`develop` への push（マージ）で**ビルドとデプロイを行います（2026-12-27 に繋いだ）。
+本番ブランチを `develop` にしているのは検証のあいだだけで、本番の切り替え（移行計画の Phase 4）で `main` に戻します。
+決めた理由と、繋いだときの結果は移行計画の [2-4](../05-backlog/cloudflare-migration-plan.md#2-4-デプロイ経路) にあります。
+
+次の設定は**ダッシュボードにしか無い**ので、変えたらこの表も直します（Workers & Pages → `neko-plant` → Settings → Build）。
+
+| 設定 | 値 |
+| --- | --- |
+| リポジトリ | `yasudaProduct/neko-plant`（ルートディレクトリはリポジトリの直下） |
+| 本番ブランチ（Branch control） | `develop`。本番以外のブランチのビルド（プレビュー）は無効 |
+| ビルドコマンド | `npx @opennextjs/cloudflare build` |
+| デプロイコマンド | `npx @opennextjs/cloudflare deploy` |
+| プレビューコマンド | `npx wrangler preview`（必須の欄なので既定の値を入れた。プレビューのビルドが無効なので動かない） |
+| ビルドの変数 | `NEXT_PUBLIC_*` と、シークレットの `DATABASE_URL`・`NOTION_API_KEY`・`NOTION_DATABASE_ID`（上の「環境変数」） |
+| API トークン | Workers Builds が作った `neko-plant build token`（権限が広い。移行計画の「リスクと対策」） |
+
+- コマンドは scope 付きの `@opennextjs/cloudflare` で書く。scope の無い `opennextjs-cloudflare` は npm で OpenNext の管理者とは別の人が押さえている名前で、
+  依存が入っていないときに `npx` がそちらを取ってくるため（`package.json` のスクリプトは依存のコマンドを直接使うので、そのままでよい）
+- ビルドの結果とログは、Worker の Deployments タブの下にある View build history で見る（ログは90日残る）。
+  ダッシュボードや Deploy Hook から始めたビルドは、GitHub のコミットにチェックを付けない
+- コードを変えずにビルドし直す（ビルドの変数を変えたときなど）には、ビルドの履歴の「…」から Retry build を使うか、Deploy Hook を呼ぶ。
+  Deploy Hook は Settings → Builds → Deploy Hooks で、名前とブランチを決めて作り、表示された URL に `curl -X POST "<URL>"` を送る。
+  **URL を知っていれば誰でもビルドを始められる**ので、人に渡したりコミットしたりしない。使い終わったら消す（いつでも作り直せる）
+- 実行時の変数とシークレット（Worker の Settings → Variables and Secrets）は、ビルドし直さなくても反映される。`keep_vars: true` なので、デプロイでも消えない
+- カスタムドメインを初めて付けたデプロイでは、名前解決できるまで少し時間がかかった（`cf` のレコードはそのデプロイで作られる）。
+  デプロイの前に開いていると、「無い」という答えがしばらく残ることもある
 
 ### 手元で動かす
 

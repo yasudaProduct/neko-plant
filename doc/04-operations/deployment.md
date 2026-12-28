@@ -288,7 +288,7 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 
 | ファイル | 中身 |
 | --- | --- |
-| `wrangler.jsonc` | Worker の名前・公開先・互換日付とバインディング（下の表）。`keep_vars: true` で、ダッシュボードで登録した変数をデプロイで消さない |
+| `wrangler.jsonc` | Worker の名前・公開先・互換日付・動かす場所（`placement`。下の「[Worker を動かす場所](#worker-を動かす場所)」）とバインディング（下の表）。`keep_vars: true` で、ダッシュボードで登録した変数をデプロイで消さない |
 | `open-next.config.ts` | キャッシュの置き場（R2 + D1 + メモリのキュー）と、Next.js のビルドコマンド（`NEKO_BUILD_TARGET=workers` を渡す。[database.md](./database.md#workers-向けのビルド)） |
 | `public/_headers` | 静的ファイルのヘッダ。静的ファイルは Worker を通らずに返るので、`next.config.ts` の `headers()` が効かない。**同じセキュリティヘッダをここにも書いている**ので、片方を変えたらもう片方も合わせる。`/_next/static/*` は1年キャッシュする |
 | `cloudflare-env.d.ts` | バインディングの型。`npm run cf-typegen` で作り直してコミットする（ビルドの出力の有無で結果が変わらないように、先に `.open-next/` を消す）。Workers の実行環境の型は入れない（Next.js が使う DOM・Node.js の型とぶつかるため）ので、バインディングの型は名前だけが効き、中身は `any` になる。手元の `.env` も読まない |
@@ -305,6 +305,23 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 
 キューは OpenNext のメモリのキューにしています。時間で古くなった sitemap を作り直すときの重複を、Worker のインスタンスの中でしか除きませんが、
 sitemap へのアクセスは少ないので困りません。Durable Objects を使うキューは、キャッシュを使う箇所が増えたら検討します。
+
+### Worker を動かす場所
+
+`wrangler.jsonc` の `placement` で、Worker を **Supabase の DB（AWS の東京、`aws:ap-northeast-1`）に一番近い Cloudflare の拠点**で動かしています。
+指定しないと、Worker はアクセスを受けた拠点でそのまま動きます。
+
+- 1回の表示で DB に何度も続けて問い合わせるので、DB から遠い拠点で動くと、問い合わせのたびに DB まで往復します。
+  2026-12-28 に日本から測ったときは、アクセスが米国の拠点（SJC）に着き、ページが本番（Vercel）より 0.4〜1.1 秒遅くなりました
+  （移行計画の [速度と制限の確認](../05-backlog/cloudflare-migration-plan.md#速度と制限の確認)）。
+  Hyperdrive のドキュメントも、問い合わせを何度も続けて出す Worker にはこの設定を勧めています
+- アクセスを受けるのと、静的ファイル（`/_next/static` など）を返すのは、今までどおりアクセスを受けた拠点です。Worker の処理だけが東京の近くに回ります
+- Smart Placement（Cloudflare が場所を選ぶ）は使いません。選ぶには複数の場所から続けてアクセスが要るうえ、DB は1か所なので、場所を指定するほうが確実です
+- どこで動いたかは、応答の `cf-placement` ヘッダで分かります（`remote-<拠点>` は回した先で動いた、`local-<拠点>` はアクセスを受けた拠点でそのまま動いた）。
+  Cloudflare は、このヘッダを Smart Placement のベータが終わる前に無くすかもしれないと書いています
+- wrangler が確かめるのは書き方だけです（`wrangler deploy --dry-run` が通っても、リージョン名の誤りは分からない）。リージョン名はデプロイのときに Cloudflare が確かめます
+- 手元の `npm run preview` と CI の E2E は手元の workerd で動くので、この設定は効きません
+- **Supabase のプロジェクトのリージョンを変えたら、この値も変えます**
 
 ### 環境変数
 

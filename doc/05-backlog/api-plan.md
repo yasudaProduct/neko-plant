@@ -15,7 +15,7 @@
 | API の置き場 | **web とは別の Worker**（`apps/api`）。web の Route Handler には置かない |
 | 業務ロジック | **`packages/core`** に置き、web（Server Actions）と API で共有する。どちらも core を呼ぶだけの薄い層にする |
 | フレームワーク | **未定**。web の Cloudflare 移行が終わってから決める。Workers で動くことが前提条件（[§7](#7-フレームワークの選定)） |
-| DB / Auth / Storage | Supabase のまま。DB には Hyperdrive 経由で接続する |
+| DB / Auth / Storage | Supabase のまま。DB には Hyperdrive 経由で接続する。API の Worker も web と同じく、DB に一番近い拠点で動かす（`placement`。[deployment.md](../04-operations/deployment.md#worker-を動かす場所)） |
 | 認証 | Supabase Auth のアクセストークン（JWT）を、API が **JWKS で検証**する。そのために JWT 署名鍵へ移行する（[§5](#5-認証)） |
 | 画像 | 今の「Storage へ直接アップロード → パスだけ渡して再検証」をアプリでも使う（[§4](#4-画像)） |
 

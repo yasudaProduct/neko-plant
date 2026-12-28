@@ -9,14 +9,14 @@ on:
       - "**"
   workflow_dispatch:
 
+# 公開リポジトリなので、ログは誰でも見られる。秘密を足すときは、CI で本当に要るかを確かめる。
+# お知らせ（Notion）の値は要らないので渡さない。ビルドの途中の sitemap はお知らせを空にするだけで、ビルドは通る
 env:
   NEXT_PUBLIC_APP_BASE_URL: ${{ 'http://localhost:3000' }}
   DATABASE_URL: ${{ secrets.DATABASE_URL }}
   NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
   NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
   SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-  NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
-  NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
 
 jobs:
   security:

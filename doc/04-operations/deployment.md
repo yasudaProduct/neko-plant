@@ -443,6 +443,11 @@ npx wrangler deploy --dry-run --outdir .wrangler/dry-run    # Total Upload が�
 - AVIF の写真が本番より大きい（2026-12-28 の確認で約 1.5 倍）。Next.js 自身は、AVIF に変換するときに画質の値を下げる（75 なら 47 相当）が、
   OpenNext は `q` の値をそのまま Cloudflare Images に渡すため。直すなら `next.config.ts` の `images.qualities` にも関わるので、別に扱う
 - Cloudflare Images の無料枠（変換の組み合わせが月 5,000）を超えると、新しい変換が `9422` のエラーになり、写真が出なくなる（上の「料金」）
+- cf. では、ブラウザのコンソールに `/manifest.webmanifest` の CSP 違反が出る。ブラウザは manifest を Cookie なしで読みに行くので、
+  Access がログイン画面（別のドメイン）へ転送し、その転送先を CSP が止めるため。Access の無い本番では起きない（2026-12-29 の V9）
+- Workers Logs（`wrangler.jsonc` の `observability`）は、リクエストごとのログにリクエストのヘッダーも残す（ログイン中の Cookie が入りうる）。
+  ログを人に渡すときは、アプリが出したログ（`reportError` の JSON など）の必要な値だけを写す。
+  エラーを探すときは、Worker の Observability で scope（`identifyPlantFromImage` など）を検索する
 
 ## 関連ドキュメント
 

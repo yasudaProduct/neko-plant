@@ -102,6 +102,12 @@ jsdom 30 以降は Node.js 22.22.2 以上が要る（[Node.js のバージョン
 vite はこのリポジトリでは Vitest の中で動くだけで、ネットワークに公開する開発サーバーは立てていない。semver 6 は Babel と ESLint のプラグインが使う。
 vite は `npm update vite` で上げない。Vitest 4 は vite 8 も受け付けるので、Vitest の下に vite 8 が別に入る（`@vitejs/plugin-react` 4 が vite 6 までなので、今の vite 6 も残る）。
 
+2026-12-29 には `--omit=dev` なしで moderate が 1 件出た。Tailwind CSS 3 と、その中の postcss-nested が使う `postcss-selector-parser` 6.1.5
+（GHSA-67xj-gfww-g738。細工したセレクタを読ませると解析に時間がかかり、CPU を使い切る。4.0.0-rc.0〜6.1.5 が対象）で、
+`npm audit fix` で同じ系列の修正版の 6.1.6 にした。ビルドのときに自分の CSS を読むだけで、外からの入力は読まない。
+6.1.6 は `cssesc` を中に取り込んだので、lockfile から `cssesc` も消えた。ビルドの CSS は変更の前後で同じだった。
+Tailwind 3 は 6 系しか受け付けない（`^6.1.2`）ので、7 系には上げない。
+
 #### devDependencies を更新するときの npm のバグ
 
 npm 10（Node 22 同梱の 10.9.9 まで）で Vitest 4 を入れようとすると、`npm install` が

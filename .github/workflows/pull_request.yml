@@ -186,7 +186,7 @@ jobs:
 
       - name: Check Binding Types
         # wrangler.jsonc のバインディングと cloudflare-env.d.ts が合っているか。ずれていたら npm run cf-typegen で作り直してコミットする。
-        # ビルドの出力（.open-next/）があると型が変わるので、必ずビルドの前に置く
+        # 型は Worker の入口（cloudflare-worker.mjs）を読む形になる。入口はリポジトリにあるので、ビルドの出力の有無で結果は変わらない
         run: npm run cf-typegen -- --check
 
       - name: Build for Workers

@@ -1,8 +1,13 @@
 import { Metadata } from "next";
+import { cache } from "react";
 import { getNewsById } from "@/actions/news-action";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import JsonLd from "@/components/JsonLd";
 import Breadcrumbs from "@/components/np/Breadcrumbs";
+
+// generateMetadata とページ本体の両方で使う。1回の表示の中では1回だけ読む
+// （React の cache。doc/02-development/coding-guidelines.md#ページでのデータの読み取り）
+const loadNews = cache(getNewsById);
 
 export async function generateMetadata({
   params,
@@ -10,7 +15,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const news = await getNewsById(id);
+  const news = await loadNews(id);
 
   const excerpt = news.content.replace(/\s+/g, " ").trim().slice(0, 120);
 
@@ -27,7 +32,7 @@ export default async function NewsDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const news = await getNewsById(id);
+  const news = await loadNews(id);
 
   const newsJsonLd = {
     "@context": "https://schema.org",

@@ -1,5 +1,6 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import Link from "next/link";
 import { Pencil } from "lucide-react";
 import {
@@ -16,19 +17,24 @@ import { Button } from "@/components/ui/button";
 import Breadcrumbs from "@/components/np/Breadcrumbs";
 import ProfileTabs from "./ProfileTabs";
 
+// generateMetadata とページ本体の両方で使う。1回の表示の中では、それぞれ1回だけ読む
+// （React の cache。doc/02-development/coding-guidelines.md#ページでのデータの読み取り）
+const loadUserProfile = cache(getUserProfile);
+const loadUserStats = cache(getUserStats);
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ aliasId: string }>;
 }): Promise<Metadata> {
   const { aliasId } = await params;
-  const profile = await getUserProfile(aliasId);
+  const profile = await loadUserProfile(aliasId);
 
   if (!profile) {
     return { title: "プロフィール", robots: { index: false } };
   }
 
-  const stats = await getUserStats(profile.id);
+  const stats = await loadUserStats(profile.id);
 
   return {
     title: `${profile.name}さんのプロフィール`,
@@ -55,7 +61,7 @@ export default async function ProfilePage({
 }) {
   const { aliasId } = await params;
 
-  const userProfile = await getUserProfile(aliasId);
+  const userProfile = await loadUserProfile(aliasId);
 
   // 存在しないユーザーはトップへの redirect ではなく404を返す (soft 404対策)
   if (!userProfile) {
@@ -66,7 +72,7 @@ export default async function ProfilePage({
     getPublicUserPets(userProfile.id),
     getPostsByUser(userProfile.id, 1, 30),
     getUserPlantCollection(userProfile.id),
-    getUserStats(userProfile.id),
+    loadUserStats(userProfile.id),
   ]);
 
   const isSelf = userProfile.isSelf === true;

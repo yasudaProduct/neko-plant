@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { BookHeart, Camera, ChevronRight, Pencil, PawPrint, TriangleAlert } from "lucide-react";
 import { getPlant, getPlants } from "@/actions/plant-action";
 import { getPostsByPlant } from "@/actions/post-action";
@@ -20,13 +21,17 @@ import PostTile from "@/components/np/PostTile";
 import EmptyState from "@/components/np/EmptyState";
 import PhotoPlaceholder from "@/components/np/PhotoPlaceholder";
 
+// generateMetadata とページ本体の両方で使う。1回の表示の中では1回だけ読む
+// （React の cache。doc/02-development/coding-guidelines.md#ページでのデータの読み取り）
+const loadPlant = cache(getPlant);
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const plant = await getPlant(Number(id));
+  const plant = await loadPlant(Number(id));
 
   if (!plant) {
     return { title: "植物が見つかりません", robots: { index: false } };
@@ -61,7 +66,7 @@ export default async function PlantPage({
   }
 
   const [plant, { posts, totalCount }, topPlants, actor] = await Promise.all([
-    getPlant(plantId),
+    loadPlant(plantId),
     getPostsByPlant(plantId, 1, 12),
     // 「実績の多い植物とのくらべ」なので、実績のない植物 (catCount: 0) は混ぜない
     getPlants("cats", 1, 5, "proven"),

@@ -144,11 +144,11 @@ develop にマージすると Workers Builds が同じビルドをして `cf.nek
 
 | 落ちたステップ | 原因と直し方 |
 | --- | --- |
-| `Check Binding Types` | `wrangler.jsonc` のバインディングと `cloudflare-env.d.ts` が合っていない。`npm run cf-typegen` で作り直してコミットする。ビルドの出力（`.open-next/`）があると型が変わるので、このステップはビルドの前に置いている |
+| `Check Binding Types` | `wrangler.jsonc` のバインディングと `cloudflare-env.d.ts` が合っていない。`npm run cf-typegen` で作り直してコミットする。Worker の入口（`cloudflare-worker.mjs`）を変えたときも作り直す |
 | `Build for Workers` | Workers 向けのビルドだけが通らない。`npx @opennextjs/cloudflare build`（か `npm run preview`）で手元で再現する。Vercel 向けの `build` ジョブとは、Prisma の生成物と Turbopack の設定が違う（[database.md](./database.md#workers-向けのビルド)） |
 | `Check Worker Size` | Worker（圧縮前）が上限の目安（`pull_request.yml` の `WORKER_SIZE_LIMIT_KIB`。20 MiB）を超えた。まず、何が大きくなったかを調べる（下）。wrangler 自体が失敗したとき（`wrangler.jsonc` の誤りなど）と、wrangler の更新で出力の形が変わって `Total Upload` の行を読めないときも、このステップで落ちる（後者はエラーの文で分かるので、読み取りの式を直す） |
 
-Worker の大きさは、Actions の実行結果のページ（Summary）に毎回出ます。2026-12-28 の時点で 13,807 KiB（gzip 3,312 KiB）です。
+Worker の大きさは、Actions の実行結果のページ（Summary）に毎回出ます。2026-12-29 の時点で 13,779 KiB（gzip 3,306 KiB）です。
 Cloudflare の上限は圧縮前の 64 MiB だけで、圧縮後の上限はありません（2026-12-28 に [Limits](https://developers.cloudflare.com/workers/platform/limits/#worker-size) で確認）。
 20 MiB は、上限に当たる前に変化に気づくための目安です。大きくなったときは、次を疑います。
 
@@ -156,8 +156,8 @@ Cloudflare の上限は圧縮前の 64 MiB だけで、圧縮後の上限はあ�
 - 大きな依存を、サーバー側で読み込むようになった
 
 手元で同じビルドをして `npx wrangler deploy --dry-run --outdir .wrangler/dry-run` を実行すると、Worker に入るファイルが `.wrangler/dry-run` に出るので、
-大きいものから見る（[手元で動かす](#手元で動かす)）。2026-12-28 の時点では `worker.js` が 10,451 KiB、Prisma のクエリコンパイラの Wasm が 3,357 KiB で、
-この2つの合計が `Total Upload` になる（`worker.js.map` は送られないので数えない）。
+大きいものから見る（[手元で動かす](#手元で動かす)）。2026-12-29 の時点では `cloudflare-worker.js`（入口の名前で出る）が 10,422 KiB、
+Prisma のクエリコンパイラの Wasm が 3,357 KiB で、この2つの合計が `Total Upload` になる（`cloudflare-worker.js.map` は送られないので数えない）。
 大きくなった理由がまっとうなら `WORKER_SIZE_LIMIT_KIB` を上げ、理由をコミットに書きます。
 
 起動時間（上限 1 秒）は、Cloudflare に送らないと測れないので、このジョブでは確かめません。Workers Builds のデプロイのログに毎回出て
@@ -288,10 +288,11 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 
 | ファイル | 中身 |
 | --- | --- |
-| `wrangler.jsonc` | Worker の名前・公開先・互換日付・動かす場所（`placement`。下の「[Worker を動かす場所](#worker-を動かす場所)」）とバインディング（下の表）。`keep_vars: true` で、ダッシュボードで登録した変数をデプロイで消さない |
+| `wrangler.jsonc` | Worker の名前・公開先・入口（`main`）・互換日付・動かす場所（`placement`。下の「[Worker を動かす場所](#worker-を動かす場所)」）とバインディング（下の表）。`keep_vars: true` で、ダッシュボードで登録した変数をデプロイで消さない |
+| `cloudflare-worker.mjs` | Worker の入口。OpenNext がビルドで作る `.open-next/worker.js` を包み、写真のキャッシュを足す（下の「[写真のキャッシュ](#写真のキャッシュ)」。処理は `src/lib/workers-image-cache.ts`）。wrangler がここから `.open-next/worker.js` までをまとめてバンドルするので、OpenNext のビルドの後でないと動かない |
 | `open-next.config.ts` | キャッシュの置き場（R2 + D1 + メモリのキュー）と、Next.js のビルドコマンド（`NEKO_BUILD_TARGET=workers` を渡す。[database.md](./database.md#workers-向けのビルド)） |
 | `public/_headers` | 静的ファイルのヘッダ。静的ファイルは Worker を通らずに返るので、`next.config.ts` の `headers()` が効かない。**同じセキュリティヘッダをここにも書いている**ので、片方を変えたらもう片方も合わせる。`/_next/static/*` は1年キャッシュする |
-| `cloudflare-env.d.ts` | バインディングの型。`npm run cf-typegen` で作り直してコミットする（ビルドの出力の有無で結果が変わらないように、先に `.open-next/` を消す）。Workers の実行環境の型は入れない（Next.js が使う DOM・Node.js の型とぶつかるため）ので、バインディングの型は名前だけが効き、中身は `any` になる。手元の `.env` も読まない |
+| `cloudflare-env.d.ts` | バインディングの型。`npm run cf-typegen` で作り直してコミットする（自分自身を呼ぶ `WORKER_SELF_REFERENCE` の型は、入口の `cloudflare-worker.mjs` を読む形になる）。Workers の実行環境の型は入れない（Next.js が使う DOM・Node.js の型とぶつかるため）ので、バインディングの型は名前だけが効き、中身は `any` になる。手元の `.env` も読まない |
 | `.node-version` | Workers Builds の Node.js（CI と同じ） |
 
 | バインディング | 中身 | 使い道 |
@@ -299,7 +300,7 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 | `NEXT_INC_CACHE_R2_BUCKET` | R2 `neko-plant-opennext-cache` | Next.js のキャッシュ（Notion のお知らせの `unstable_cache` と sitemap の ISR）。写真は今までどおり Supabase Storage |
 | `NEXT_TAG_CACHE_D1` | D1 `neko-plant-tag-cache` | `revalidatePath` でキャッシュを捨てた記録（`revalidations` テーブル。OpenNext のデプロイが作る） |
 | `HYPERDRIVE` | Hyperdrive `neko-plant-db` | DB への接続（[database.md](./database.md#cloudflare-workers-での接続)） |
-| `IMAGES` | Cloudflare Images | `next/image` の最適化 |
+| `IMAGES` | Cloudflare Images | `next/image` の変換（結果は Worker の入口でキャッシュする。下の「[写真のキャッシュ](#写真のキャッシュ)」） |
 | `WORKER_SELF_REFERENCE` | この Worker 自身 | キャッシュの作り直しで自分を呼ぶ |
 | `ASSETS` | 静的ファイル | OpenNext が使う |
 
@@ -322,6 +323,42 @@ sitemap へのアクセスは少ないので困りません。Durable Objects �
 - wrangler が確かめるのは書き方だけです（`wrangler deploy --dry-run` が通っても、リージョン名の誤りは分からない）。リージョン名はデプロイのときに Cloudflare が確かめます
 - 手元の `npm run preview` と CI の E2E は手元の workerd で動くので、この設定は効きません
 - **Supabase のプロジェクトのリージョンを変えたら、この値も変えます**
+
+### 写真のキャッシュ
+
+`next/image` の写真（`/_next/image`）は、OpenNext が Cloudflare Images（`IMAGES`）で変換して返します。
+OpenNext は、元の画像の `Cache-Control` に `immutable` があるとき（と `/_next/static/media` の画像）しか応答に `Cache-Control` を付けないので、
+Supabase Storage の写真は、表示のたびに取り直して変換していました（2026-12-28 の確認で 1 枚 1.0〜1.9 秒。本番は 0.4〜0.5 秒。
+移行計画の [写真の表示](../05-backlog/cloudflare-migration-plan.md#写真の表示v8)）。OpenNext には、これを変える設定がありません。
+そこで、Worker の入口 `cloudflare-worker.mjs` で OpenNext を包み、変換した写真を Cache API に置いています（処理は `src/lib/workers-image-cache.ts`）。
+
+- 置くのは `/_next/image` の GET で、200 の画像だけ。エラーや、`Set-Cookie` の付いた応答は置かない。ほかのリクエストは、そのまま OpenNext に渡す
+- 鍵は `url`・`w`・`q` と、ブラウザの `Accept` から選ぶ形式（AVIF・WebP・元の形式）。形式は OpenNext と同じ決め方で選ぶ。
+  `next.config.ts` の `images.formats` を変えたら、`src/lib/workers-image-cache.ts` の `IMAGE_FORMATS` も合わせる（合っていないとユニットテストが落ちる）
+- 置く時間は 4 時間。応答には本番（Vercel）と同じ `Cache-Control: public, max-age=14400, must-revalidate` を付けるので、ブラウザにも残る。
+  2 回目からは、置いてからの秒数を `Age` に入れて返すので、ブラウザに残る分を足しても、元の画像が変わってから最長 4 時間で入れ替わる。
+  OpenNext が `Cache-Control` を付けた画像（`immutable`）は、その値のまま
+- キャッシュは Cloudflare の拠点ごとにあり、拠点の間では共有されない。Worker は東京の近くで動く（上の `placement`）ので、置き場所も実質そこだけになる
+- キャッシュが読めないときは、キャッシュを使わずに変換する（ログに `[image-cache]` が出る）
+- 応答の `Cache-Status` ヘッダで、どうなったかが分かる。ブラウザの開発者ツールで見るときは、「キャッシュを無効にする」を付けて再読み込みする
+  （ブラウザに残った写真は Worker まで届かないので、ヘッダが前のままになる）
+
+  | `Cache-Status` | 意味 |
+  | --- | --- |
+  | `next-image; hit` | キャッシュから返した（変換していない） |
+  | `next-image; fwd=uri-miss; stored` | 無かったので変換して返し、キャッシュに置いた |
+  | `next-image; fwd=uri-miss` | 変換したが、置かなかった（エラーなど） |
+  | 無い | キャッシュを通していない（`/_next/image` 以外、GET 以外、引数が足りない、キャッシュが読めない） |
+
+- **急いで消したいとき**（削除した投稿の写真を、4 時間待たずに消すときなど）は、Cloudflare のダッシュボードで `neko-and-plant.com` のゾーンの
+  Caching → Configuration → Purge Cache → Custom Purge を開き、Purge by で Tag を選んで `next-image` を入れ、Purge を押す。写真のキャッシュだけが全部消える
+  （無料プランでも使える。Cache API に置いたものもタグで消せることは、2026-12-29 に Cloudflare の説明で確かめた。実際に消したことはまだ無い）。
+  ブラウザに残った分は消せない
+- 手元の `npm run preview` と CI の `e2e (workers)` でも、手元の模擬の Cache API（`.wrangler/` に保存）を通る
+- 料金: Workers の料金の説明に Cache API の項目は無い（リクエストと CPU 時間は今までどおり数えられる）。Images の変換は「元画像と変換の組み合わせ」を
+  月に 1 回数えるので、キャッシュしても数は減らない（無料枠は月 5,000 で、超えると新しい変換が `9422` のエラーになる。扱いは移行計画の Phase 4 の前に決める）
+- OpenNext を上げるときは、`cloudflare-worker.mjs` の書き方（OpenNext の [Custom Worker](https://opennext.js.org/cloudflare/howtos/custom-worker) の説明）が
+  変わっていないか、写真の処理が自分で `Cache-Control` を付けるようになっていないか、形式の選び方が変わっていないかを確かめる
 
 ### 環境変数
 
@@ -371,7 +408,7 @@ npm run preview          # Workers 向けにビルドして、http://localhost:8
 ```
 
 - 環境変数は `.env.local` が使われる（上のとおり Worker に埋め込まれる。手元だけなので問題ない）
-- R2・D1・Images は手元の模擬（`.wrangler/` に保存）で動く
+- R2・D1・Images と、写真のキャッシュ（Cache API）は手元の模擬（`.wrangler/` に保存）で動く
 - 本番のビルドなので、開発用のログイン（`/signin/dev`）は使えない。ログインが要る画面を手で確かめるときは、`next dev` でログインしてできた
   Cookie を使う（`localhost` の Cookie はポートをまたいで送られる）
 - `E2E_TARGET=workers npm run e2e` で、CI の `e2e (workers)` と同じ E2E を流せる。このプレビューは使い回さず、AI 判定を mock にした
@@ -382,7 +419,7 @@ CI の `workers-build` ジョブと同じ確認は、次で再現できます。
 （付けないと、wrangler にログインしていれば手元からデプロイされ、`.env.local` の値が Worker に入る）。
 
 ```bash
-npm run cf-typegen -- --check                               # バインディングの型。ビルドの出力を消してから確かめる
+npm run cf-typegen -- --check                               # バインディングの型
 npx @opennextjs/cloudflare build                            # Workers 向けのビルド
 npx wrangler deploy --dry-run --outdir .wrangler/dry-run    # Total Upload が圧縮前の大きさ。Worker に入るファイルが .wrangler/dry-run に出る
 ```
@@ -392,7 +429,10 @@ npx wrangler deploy --dry-run --outdir .wrangler/dry-run    # Total Upload が�
 ### 分かっていること
 
 - `next/image` の最適化の応答には、元の画像の `Cache-Control` に `immutable` があるときしか `Cache-Control` が付かない（OpenNext の作り）。
-  Supabase Storage の画像には付かないので、同じ画像でも毎回変換が走る。応答時間とキャッシュの要否は、移行計画の Phase 3 で確かめる
+  Supabase Storage の画像には付かず、同じ画像でも毎回変換が走っていたので、Worker の入口でキャッシュを足した（上の「[写真のキャッシュ](#写真のキャッシュ)」）
+- AVIF の写真が本番より大きい（2026-12-28 の確認で約 1.5 倍）。Next.js 自身は、AVIF に変換するときに画質の値を下げる（75 なら 47 相当）が、
+  OpenNext は `q` の値をそのまま Cloudflare Images に渡すため。直すなら `next.config.ts` の `images.qualities` にも関わるので、別に扱う
+- Cloudflare Images の無料枠（変換の組み合わせが月 5,000）を超えると、新しい変換が `9422` のエラーになり、写真が出なくなる（上の「料金」）
 
 ## 関連ドキュメント
 

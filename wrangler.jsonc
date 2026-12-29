@@ -3,7 +3,8 @@
   // Cloudflare Workers（OpenNext）で動かすときの設定。Vercel のビルドには関係しない。
   // 構成と運用は doc/04-operations/deployment.md、決めた経緯は doc/05-backlog/cloudflare-migration-plan.md の Phase 2
   "name": "neko-plant",
-  "main": ".open-next/worker.js",
+  // OpenNext が作る .open-next/worker.js を包む入口。写真（/_next/image）の変換の結果をキャッシュに置く処理を足している
+  "main": "cloudflare-worker.mjs",
   // 手元の workerd（wrangler 4.177.0 に入っている 1.20261217.1）が対応する一番新しい日付。上げるときは wrangler も上げる
   "compatibility_date": "2026-12-17",
   "compatibility_flags": [

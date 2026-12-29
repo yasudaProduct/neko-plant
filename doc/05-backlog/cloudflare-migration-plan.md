@@ -830,7 +830,7 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 | V5 | いいね、投稿削除（service role での Storage 削除）、プロフィール画像の変更、猫の登録 | `$transaction`、service role |
 | V6 | `/news` と `/news/[id]` が表示され、1時間後に更新が反映される | `unstable_cache` と R2 |
 | V7 | `/sitemap.xml` に植物・投稿・プロフィール・お知らせが入り、1時間後に再生成される | ISR とメモリキュー |
-| V8 | `next/image` が AVIF / WebP で返る（レスポンスの `Content-Type`）。同じ画像を2回開いたときの応答時間 | `IMAGES` バインディング。応答に `Cache-Control` が付かず毎回変換が走る（2-3 の確認）ので、遅ければキャッシュルールなどを検討する |
+| V8 | `next/image` が AVIF / WebP で返る（レスポンスの `Content-Type`）。同じ画像を2回開いたときの応答時間 | `IMAGES` バインディング。応答に `Cache-Control` が付かず毎回変換が走っていた（2-3 の確認）ので、Phase 3 で Worker の入口にキャッシュを足した（下の「[写真の表示](#写真の表示v8)」） |
 | V9 | ブラウザのコンソールに CSP 違反が出ず、GA4 が計測される | nonce の受け渡し（D7） |
 | V10 | HTML と `/_next/static/*` の両方にセキュリティヘッダが付いている | `public/_headers`（D8） |
 | V11 | `/api/health` が 200。Hyperdrive の接続先を誤らせると 503 になる | ヘルスチェックが本当に DB を見ているか |
@@ -860,6 +860,33 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
   DB に問い合わせるたびに東京と往復していた（Hyperdrive は接続を DB の近くで保つが、問い合わせの往復は Worker と DB の距離で決まる）
 - **Worker を DB の近くで動かす `placement`（`aws:ap-northeast-1`）を入れた**（[deployment.md](../04-operations/deployment.md#worker-を動かす場所)）。
   入れたあとに同じ方法で測り直す
+
+#### 写真の表示（V8）
+
+2026-12-28 に日本から、同じ写真（AVIF）を本番と cf. で3回ずつ取りました（curl）。
+
+| | 本番（Vercel） | cf. |
+| --- | --- | --- |
+| TTFB（ms） | 495 / 446 / 390 | 1,868 / 1,017 / 1,756 |
+| `Cache-Control` | `public, max-age=14400, must-revalidate` | 無し |
+| 大きさ | 29,343 B | 45,718 B |
+
+- cf. は毎回 1〜2 秒かかり、2回目からも速くならなかった。2-3 で分かっていたとおり、OpenNext は元の画像の `Cache-Control` に `immutable` が無いと
+  応答に `Cache-Control` を付けないので、表示のたびに Supabase から元の画像を取り直して変換していた。ブラウザにも残らない。OpenNext に変える設定は無い
+- **Worker の入口で、変換した写真を Cache API に 4 時間置くようにした**（[deployment.md](../04-operations/deployment.md#写真のキャッシュ)）。
+  OpenNext の説明にある Custom Worker のやり方で `.open-next/worker.js` を包み、`/_next/image` だけを扱う。応答には本番と同じ `Cache-Control` を付ける。
+  手元の workerd では、同じ写真の 1 回目が 1.1 秒、2 回目からが 0.01 秒になった。マージしたら cf. で測り直す
+- 選ばなかった案
+  - Workers Cache（`wrangler.jsonc` の `cache`）: Worker のすべての応答にかかるので、ページや ISR の応答まで見直す必要がある。
+    有効にすると、静的ファイルへのアクセスも Workers のリクエストとして課金される
+  - `/cdn-cgi/image` の URL で変換する loader: アプリが写真の URL を作る方法が変わり、Vercel と Workers の両方で動かすあいだは分岐が要る。ゾーンの設定も要る
+- 入口を変えたので、`cloudflare-env.d.ts` の型は入口（`cloudflare-worker.mjs`）を読む形になり、ビルドの出力（`.open-next/`）の有無で変わらなくなった。
+  `npm run cf-typegen` で `.open-next/` を消すのをやめた（2-3 の3つ目の PR で、消してから作るようにしていた）
+- 残したこと
+  - AVIF が本番の約 1.5 倍の大きさ。Next.js 自身は AVIF に変換するときに画質の値を下げる（75 なら 47 相当）が、OpenNext は 75 のまま Cloudflare Images に渡すため。
+    直すなら `next.config.ts` の `images.qualities` にも関わるので、別に扱う
+  - Cloudflare Images の無料枠（変換の組み合わせが月 5,000）。キャッシュしても数は減らない。Phase 4 の前に見積もる（[Phase 4](#phase-4-本番の切替05日--監視) の事前）
+  - 削除した投稿の写真が、キャッシュに最長 4 時間残る（今の本番の Vercel も同じ）。急ぐときはタグで消す（deployment.md）
 
 #### CI への追加
 
@@ -894,6 +921,8 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
     Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする
   - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
+- Cloudflare Images の無料枠（変換の組み合わせが月 5,000。元の画像と幅の組み合わせを月に1回数える）に収まるかを、写真の数から見積もる。
+  超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）
 - develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）
 - **作業中は main へマージしない**（Vercel と Cloudflare の両方にデプロイが走るため）
 
@@ -982,7 +1011,8 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader は無効。Email Obfuscation と Web Analytics の自動挿入は今の本番で CSP 違反なく動いている（P4）。V9 で確認し、違反が出たら無効にする（Phase 4） |
 | 手元から Worker をデプロイする | `.env.local` の値が Worker に埋め込まれる | `deploy` / `upload` のスクリプトを置かず、デプロイは Workers Builds だけで行う（2-3・[5](#5-環境変数の置き場)） |
 | Workers Builds のトークンの権限が広い | トークンが漏れると、Workers 以外（R2・KV・Queues・メールのルーティングなど）まで操作される | トークンは Cloudflare の中だけで使い、GitHub には置かない。デプロイに要る権限（Workers のスクリプト・ルート、D1、Hyperdrive、R2 など）に絞るかを Phase 5 までに決める。絞るなら、絞ったあとにビルドとデプロイが通ることを確かめる（2-4） |
-| `next/image` の最適化がキャッシュされない | 画像の表示が遅くなる。変換の数は「元画像と設定の組み合わせを月に1回」なので料金は増えない | V8 で応答時間を測り、遅ければキャッシュルールなどを検討する |
+| `next/image` の最適化がキャッシュされない | 画像の表示が遅くなる。変換の数は「元画像と設定の組み合わせを月に1回」なので料金は増えない | V8 で 1 枚 1〜2 秒かかったので、Worker の入口で変換の結果を Cache API に 4 時間置くようにした（Phase 3。[写真の表示](#写真の表示v8)） |
+| Cloudflare Images の無料枠を超える | 新しい写真の変換が `9422` のエラーになり、写真が出ない | 月 5,000 の組み合わせに収まるかを Phase 4 の前に見積もり、超えそうなら有料にする |
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
 | 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ（`workers.dev` とプレビュー URL も無効）、検証用アカウントだけで操作して後で消す |
 | デプロイ直後に古いタブの Server Action が失敗する | 投稿などが1回失敗する | Vercel でも Skew Protection を使っていなければ今と同じ。OpenNext の `skewProtection` は実験扱いなので、今回は入れない |

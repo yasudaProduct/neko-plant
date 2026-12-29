@@ -860,6 +860,11 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
   DB に問い合わせるたびに東京と往復していた（Hyperdrive は接続を DB の近くで保つが、問い合わせの往復は Worker と DB の距離で決まる）
 - **Worker を DB の近くで動かす `placement`（`aws:ap-northeast-1`）を入れた**（[deployment.md](../04-operations/deployment.md#worker-を動かす場所)）。
   入れたあとに同じ方法で測り直す
+- `/posts/[id]`・`/plants/[id]`・`/[aliasId]`・`/news/[id]` では、`generateMetadata`（タイトルや OGP）とページ本体が同じデータを別々に読んでいた。
+  **React の `cache` で、1回の表示の中では1回だけ読むようにした**（[coding-guidelines.md](../02-development/coding-guidelines.md#ページでのデータの読み取り)）。
+  手元で、返事をしない偽の DB に繋ぎに来る数を数えると、最初の表示でプロフィールが 2 → 1、植物が 8 → 6 になった。placement・写真のキャッシュとあわせて、マージしたら測り直す
+  `/posts/[id]` と `/[aliasId]` では、`getPost`・`getUserProfile` の中のログインの確認（`getActor()`。ログイン中は Supabase Auth に問い合わせる）も2回から1回になった。
+  投稿する画面（`/posts/new`）・猫の設定（`/settings/cats`）・管理画面（`/admin`）は、1回の表示の中で別々の所から `getActor()` を2回呼ぶ。`getActor()` 自体を `cache` で包めばまとめられるが、テスト（Vitest）の React 18 に `cache` が無いので、React 19 に上げるときに回す
 
 #### 写真の表示（V8）
 

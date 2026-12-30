@@ -94,7 +94,7 @@ Workers への移行（Phase 2〜4）が 2027-01-31 より前に終わる見込�
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
 | D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。Workers で通知が届くかは V12 で確かめる | Phase 3 |
 | D6 | `src/lib/notion.ts` | 1-4 で通信を標準の fetch に変更済み（`@notionhq/client` 2.3.0。fetch は関数で包んで渡す。[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | 通信には `node-fetch` を使わなくなったが、Notion クライアントが読み込み時に `require` する。**PoC で問題ないことを確かめた**（Worker の上で、読み込みも、包んだ fetch での送信も動いた） | 済み |
-| D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。Phase 3 で nonce 付き CSP の動作を確認する | Phase 3 |
+| D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。**Phase 3 で確かめた**（すべての script タグに CSP と同じ nonce が付き、ブラウザでもアプリが原因の CSP 違反は出なかった。[機能の確認の結果](#機能の確認の結果)） | 済み |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
 | D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`）。ビルドは webpack | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える。Workers 用の生成物は **Turbopack でないとビルドできない**（D2）。Next.js 16 では Turbopack が既定のビルドになるので、16 に上げれば Vercel のビルドも同じ Turbopack になる | Phase 1（1-5）・2 |
 | D10 | デプロイ | Vercel の Git 連携（main → 本番、その他 → プレビュー） | Workers Builds（Cloudflare の Git 連携）に置き換える。2026-12-27 に繋いだ（[2-4](#2-4-デプロイ経路)） | Phase 2 |
@@ -815,7 +815,8 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 
 > **本番の Supabase への変更**: Google ログインを検証するには、Supabase Auth の Redirect URLs に
 > `https://cf.neko-and-plant.com/auth/callback` を追加する必要があります。**本番の Supabase の設定変更なので、実施前に確認を取ります**。
-> 検証が終わったら削除します。
+> 検証が終わったら削除します。**2026-12-29 にブラウザでの確認を終えたので削除する**
+> （Gemini の残高を足したあとに cf. で AI 判定を確かめるときは、そのあいだだけ足し直す。下の「[機能の確認の結果](#機能の確認の結果)」）。
 
 検証環境は**本番の DB に繋がる**ため、操作は検証用のアカウントだけで行い、作った投稿は最後に削除します。
 
@@ -837,6 +838,46 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 | V12 | わざとエラーを起こして `ERROR_WEBHOOK_URL` に届く | `after()`（D5） |
 | V13 | 404 / エラーページ、`/robots.txt`、`/manifest.webmanifest` | |
 
+#### 機能の確認の結果
+
+2026-12-28〜29 に確かめました。スクリプト（curl で cf. と本番を見比べる）は `check` を2回（12-28 の 22 時台と 12-29 の 11 時台）流し、
+どちらも NG は 0 件でした。ブラウザでの確認は 12-29 に検証用の Google アカウントで行い、最後に退会しました。
+
+| # | 結果 | 確かめ方 |
+| --- | --- | --- |
+| V1 | OK（Google でログイン → ログアウト → もう一度ログイン） | ブラウザ。メール・パスワードのログインは開発用の画面（`/signin/dev`）にしかなく、本番と同じビルドでは使えないので見ていない |
+| V2 | OK | 未ログインで6ページ（`/posts/new`・`/plants/new`・`/settings/*` の3つ・`/admin`）が `/signin` への 307 になるのはスクリプト。一般ユーザーの `/admin` が `/` に戻るのはブラウザ |
+| V3 | **投稿は OK。AI 判定は失敗**（Gemini の残高切れ。下） | ブラウザ。写真3枚。植物は検索で既存のものを選んだ |
+| V4 | OK | ブラウザ（トップ・植物詳細・プロフィール） |
+| V5 | OK（猫の登録、プロフィール画像の変更、いいねと取り消し、投稿の削除） | ブラウザ |
+| V6 | OK（一覧と詳細が 200。件数は本番と同じ） | スクリプト。1時間ごとの更新は、本番のお知らせを変えずに済むよう、手元の workerd で間隔を縮めて確かめた |
+| V7 | OK（1時間以上たってから流すと作り直されていた。34 件） | スクリプト（`later`） |
+| V8 | OK（2回目からキャッシュから返る） | スクリプト（下の「[写真の表示](#写真の表示v8)」） |
+| V9 | OK（アプリが原因の CSP 違反は出ない）。**GA4 に届くかはまだ見ていない**（下） | スクリプト（script タグ 20 個のすべてに CSP と同じ nonce が付き、nonce はリクエストごとに変わる）とブラウザ |
+| V10 | OK（HTML と `/_next/static` の両方に、本番と同じ値） | スクリプト |
+| V11 | OK（200） | スクリプト。DB に繋がらないときの 503 は、手元の workerd で確かめた |
+| V12 | **まだ**（Worker に `ERROR_WEBHOOK_URL` を入れてから） | レスポンスの後に送る仕組みは、手元の workerd で確かめた |
+| V13 | OK（404 の画面、`/robots.txt`、`/manifest.webmanifest`） | スクリプト |
+| 退会 | OK（Storage の `posts`・`user_profiles`・`user_pets` に、そのユーザーのフォルダが残らない） | ブラウザ |
+
+ブラウザのコンソールには次の3つが出ました。どれもアプリの不具合ではありません。
+
+- `www.googletagmanager.com`（GA4）と `static.cloudflareinsights.com`（Web Analytics）のスクリプトが `net::ERR_BLOCKED_BY_CLIENT`。
+  ブラウザの広告ブロッカーが止めたもので、リクエストは出ているので CSP は通っている（CSP が止めるときは、リクエストを出す前に CSP 違反と出る）。
+  GA4 のリアルタイムに出なかったのもこのため。GA4 に届くかは、ブロッカーの無いブラウザで見る
+- `static.cloudflareinsights.com` は、ゾーンの Web Analytics の自動挿入（[Phase 4](#phase-4-本番の切替05日--監視) の事前）。
+  本番のページにも入っていて、CSP と同じ nonce が付いていることを 2026-12-29 にもう一度確かめた
+- `/manifest.webmanifest` の読み込みが CSP（`default-src 'self'`）に止められた。cf. だけで起きる。ブラウザは manifest を Cookie なしで読みに行くので、
+  Access がログイン画面（別のドメイン）へ転送し、その転送先を CSP が止める。Access の無い本番では起きない
+
+AI 判定（V3）では、Gemini が HTTP 402（`Your prepayment credits are depleted`。前払いの残高切れ）を返していました
+（Workers Logs に残った、scope `identifyPlantFromImage.ai` のエラー）。
+
+- Worker から Gemini まで届き、API キーも有効だった（Workers の問題ではない）。Worker には本番（Vercel）と同じキーを入れたので、本番の AI 判定も同じく失敗する
+- 画面では、写真ごとに「AI判定に失敗しました」と出て、検索で植物を選ぶよう案内される。投稿はできる
+- 残高はすぐには足さないことにした。足したら、Workers で AI 判定を確かめる（[Phase 4](#phase-4-本番の切替05日--監視) の手順 7）。
+  運用の手順は [ai-plant-identification.md](../03-architecture/ai-plant-identification.md#api-が失敗したとき) に書いた
+
 #### 速度と制限の確認
 
 - P6 と同じページの TTFB を Vercel と比べる。目安は **Vercel より遅くならないこと**。
@@ -845,7 +886,8 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 - Workers のメトリクスで、リクエストあたりの CPU 時間が上限に対して十分に小さいか。
   **P99 で 1.1 秒（上限は 30 秒）で、満たした**（下の「Workers のメトリクス」）
 - Supabase 側の接続数（Hyperdrive のプールの上限が、Supabase のプランの最大接続数に収まっているか）。
-  **まだ見ていない**（ブラウザでの確認のあとで、Supabase のダッシュボードの Reports → Database で見る）
+  **ブラウザでの確認のあと（2026-12-29）に見て、最大 19（上限は 60）で、満たした**（Supabase のダッシュボードの Reports → Database の「Peak connections」。
+  Vercel・Hyperdrive（プールの上限は 10）・Supabase 自身のサービスの接続を合わせた数）
 
 2026-12-28 の 22 時台に日本から、P6 と同じ4ページを本番と cf. で交互に7回ずつ測りました（curl。中央値、単位は ms）。
 待ち時間は、TTFB から TLS が終わるまでの時間を引いたもの（サーバーの処理と、その先の往復）です。
@@ -996,9 +1038,11 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
   - SSL/TLS は **Full (strict)**（設定済み）
   - **Always Use HTTPS を有効にする**（今は無効。Vercel が http を https に転送している。切替後は Worker が転送しないため）
   - Rocket Loader は無効のまま。Email Address Obfuscation と Web Analytics の自動挿入は、今の本番（nonce を使った CSP）で有効のまま動いていて、
-    Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする
+    Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする。
+    2026-12-29 の V9 では、cf. でも CSP に止められていなかった（[機能の確認の結果](#機能の確認の結果)）
   - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
+- Worker に `ERROR_WEBHOOK_URL` を入れ、V12（エラーの通知が届く）を確かめてある。手順 4 で通知を見るため
 - Cloudflare Images の無料枠（変換の組み合わせが月 5,000。元の画像と幅の組み合わせを月に1回数える）に収まるかを、写真の数から見積もる。
   超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）
 - develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）
@@ -1016,6 +1060,9 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
 5. Search Console でクロールエラーが増えていないか、翌日以降に確認する
 6. 翌日以降に、Phase 3 と同じ4ページの TTFB を日本から測り、[速度と制限の確認](#速度と制限の確認) の本番（Vercel）の値と比べる。
    Workers のメトリクスで CPU 時間と起動時間も見る。遅ければ、手元の workerd で CPU のプロファイルを取り、どこで CPU を使っているかを調べる
+7. Gemini の前払いの残高を足したら、Workers で写真を1枚選び、AI 判定の候補が出るかを確かめる
+   （Phase 3 では残高切れで確かめられなかった。[機能の確認の結果](#機能の確認の結果)）。
+   Phase 4 の切替より前なら cf. で確かめ、そのあいだだけ Supabase の Redirect URL を足し直す。切替のあとなら本番で確かめる
 
 **ロールバック**
 
@@ -1032,7 +1079,8 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 - `package.json` の `vercel-build` を削除する。`.gitignore` の `.vercel` も削除する
 - Prisma の生成物の差し替え（P9）は残す。Node.js 用の生成物は、開発とテスト（`next dev`・Vitest・E2E のシード）で使い続ける
 - 4.5MB 上限を前提にしたコメントを直す（D14）。`MAX_PROCESSED_IMAGE_SIZE`（4MB）の値は変えず、理由を書き換える
-- 検証用サブドメイン、Cloudflare Access のアプリ、Supabase Auth の検証用 Redirect URL を削除する
+- 検証用サブドメインと Cloudflare Access のアプリを削除する。Supabase Auth の検証用 Redirect URL は Phase 3 のあとに削除する
+  （AI 判定の確認のために足し直していたら、ここで削除する）
 - Vercel のプロジェクトを削除し、プランを解約する
 - 下記のドキュメントを更新し、本書を `99-archive/` へ移す
 - 次の作業（モノレポ化。[api-plan.md](./api-plan.md#3-モノレポ化)）へ進む

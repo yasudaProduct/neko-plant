@@ -84,6 +84,17 @@ Prisma を更新したら `npm ls effect mysql2` を見て、Prisma 側が修正
 Cloudflare 向けのビルドは minify をしない（OpenNext が切っている）ので、terser は実際には動きません。
 OpenNext を更新したら `npm ls terser` を見て、修正版を使うようになっていれば、`overrides` のこの項目を外します。
 
+`overrides` の `ws`（`8.23.4`）は、Wrangler のために置いています。`wrangler@4.177.0` が使う `miniflare@5.20261217.1` が `ws@8.23.1` に固定していて、
+high の脆弱性4件（GHSA-rx28-c24h-x234・GHSA-w7p6-25gg-jppr・GHSA-8862-65x6-997w・GHSA-25qv-j4h4-x525。どれも WebSocket のフレームを受け取ったときの DoS。
+`8.0.0〜8.23.3` が対象）に当たるためです。2026-12-31 の PR の CI で見つかりました（12-29 の CI では出ていなかった）。
+Wrangler は `@opennextjs/cloudflare`（dependencies）の peer 依存なので、devDependencies に置いていても本番スコープで監査されます。
+`@supabase/realtime-js` も ws を使いますが、範囲が `^8.18.2` なので、同じ 8.23.4 になります。
+miniflare は手元と CI で Worker を動かすときだけ使います。アプリは Supabase のリアルタイム機能を使っていない（`channel()` を呼んでいない）ので、
+realtime-js も WebSocket を開きません（開くときも、実行環境の標準の WebSocket を使う）。
+Wrangler を更新したら `npm ls ws` を見て、miniflare が修正版を使うようになっていれば、`overrides` のこの項目を外します。
+同じときに出た `glob`（moderate。GHSA-ph72-6qx5-m2gq ほか。`@opennextjs/cloudflare@1.21.2` が `^14.0.6` で使う）は、
+OpenNext のビルドでだけ使い、`security` ジョブ（high 以上）も止めないので、OpenNext の更新を待ちます。
+
 devDependencies 側の high 以上は CI のゲート対象外のため、`npm audit`（`--omit=dev` なし）で時々確認する。
 2026-10 に Vitest 4.1.12 へ更新し（`tinypool` への依存がなくなり、`@vitest/mocker` も修正版になる）、
 `brace-expansion` を `npm audit fix` で 1.1.21 に上げた。

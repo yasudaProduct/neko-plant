@@ -17,7 +17,7 @@ UIの見た目・操作性の改善候補は [ui-improvement-backlog.md](./ui-im
 | # | 項目 | 状態 |
 | --- | --- | --- |
 | G1 | `/api/health` と外形監視 | 実装済み。**監視サービスの登録が未** |
-| G2 | サーバーエラーの Webhook 通知 | 実装済み。**`ERROR_WEBHOOK_URL` の設定が未** |
+| G2 | サーバーエラーの Webhook 通知 | 実装済み。2027-01-01 に Cloudflare の Worker へ設定した（Slack。Phase 4 で本番を Worker に移すと本番の通知になる）。**Vercel の本番は未設定** |
 | G3 | DBの定期バックアップ | **Supabase の有料プランに課金する方針**。自前のダンプ自動化は持たない |
 | G4 | Search Console 登録とサイトマップ送信 | メタタグ実装済み。**登録作業が未** |
 | G5 | Supabase の有料プラン契約とバックアップ設定の確認 | 未。取得間隔・保持期間・PITR・Storage が対象かを画面で確認する |

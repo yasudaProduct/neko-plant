@@ -104,6 +104,26 @@ Slack と Discord の Incoming Webhook に対応します。URL のホスト名�
 
 未設定なら Webhook 送信自体を行いません（`console.error` は常に出ます）。
 
+**今の設定**: Slack の Incoming Webhook の URL を、Cloudflare の Worker にシークレットとして入れています
+（2027-01-01。移行計画の [V12](../05-backlog/cloudflare-migration-plan.md#機能の確認の結果) で届くことを確かめた）。
+Phase 4 で本番を Worker に切り替えると、そのまま本番の通知になります。Vercel の本番には入れていません。
+通知には、どの環境から送ったかは出ません（今の cf. は Access の内側で、使うのは管理者だけです）。
+
+#### Slack で URL を作る
+
+1. 通知を受けるチャンネルを作る
+2. api.slack.com/apps の Create New App で **Pick features** を選び、アプリ名（英字・数字・空白・ハイフン・括弧だけ）とワークスペースを決める。
+   テンプレート（AI agent・Starter app）、Paste a manifest、コーディングエージェント向けの手順は使わない
+3. 権限（scopes）の画面では、Bot scopes に `incoming-webhook` だけを足す。残りの画面は何も足さずに進める
+4. 作成後の画面で **Go to App Settings** を開き、左のメニューの **Incoming Webhooks** を開く。
+   Activate Incoming Webhooks がオンで、Webhook URLs for Your Workspace に URL があれば、それを写す。
+   無ければ Add New Webhook でチャンネルを選んで許可する
+5. Worker の Settings → Variables and Secrets で、Type を **Secret** にして `ERROR_WEBHOOK_URL` に入れる（ビルドし直さなくても効く）。
+   Vercel なら Sensitive にして Production だけに入れ、再デプロイする
+
+**URL はシークレットです。** 知っていれば誰でもそのチャンネルに書き込めるので、チャットに貼ったりコミットしたりしません。
+漏れたら、アプリの設定の Basic Information の一番下にある Delete App でアプリごと消して作り直します。
+
 ## DBバックアップ
 
 **方針: Supabase の有料プランに課金し、プラットフォーム側の自動バックアップに任せます。**

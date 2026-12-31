@@ -92,7 +92,7 @@ Workers への移行（Phase 2〜4）が 2027-01-31 より前に終わる見込�
 | D2 | `prisma/schema.prisma` の generator | 1-1 で Prisma 7 の `prisma-client` に変更済み。`runtime` は既定の `nodejs` | **今の生成物は Workers で動かない**（クエリコンパイラの Wasm を実行時にコンパイルするため）。**Workers 用のビルドのときだけ、Workers 用の生成物（`runtime = "cloudflare"`）に差し替える**と決めた。Vercel・開発・テストは今の Node.js 用の生成物のまま（[P9](#prisma-の生成物について2026-12-11-に確認)。2026-12-13 に案B から変更） | Phase 2（2-3） |
 | D3 | `next/image`（15ファイル） | Vercel の画像最適化。`formats: avif/webp`、Supabase Storage を `remotePatterns` で許可 | Cloudflare Images の `IMAGES` バインディングに置き換える（コード変更なし、設定のみ）。**バインディングの応答は自動ではキャッシュされない**ので、同じ画像を毎回変換しないようにキャッシュの仕方を決める（P2・P8） | Phase 2 |
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
-| D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。Workers で通知が届くかは V12 で確かめる | Phase 3 |
+| D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。**V12 で確かめた**（cf. の Worker からの通知が届いた。[機能の確認の結果](#機能の確認の結果)） | 済み |
 | D6 | `src/lib/notion.ts` | 1-4 で通信を標準の fetch に変更済み（`@notionhq/client` 2.3.0。fetch は関数で包んで渡す。[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | 通信には `node-fetch` を使わなくなったが、Notion クライアントが読み込み時に `require` する。**PoC で問題ないことを確かめた**（Worker の上で、読み込みも、包んだ fetch での送信も動いた） | 済み |
 | D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。**Phase 3 で確かめた**（すべての script タグに CSP と同じ nonce が付き、ブラウザでもアプリが原因の CSP 違反は出なかった。[機能の確認の結果](#機能の確認の結果)） | 済み |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
@@ -810,6 +810,9 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 
 ### Phase 3: 検証（1〜2日）
 
+> **2027-01-01 の時点**: 機能の確認（V1〜V13）と速度・制限の確認を、AI 判定を除いて終えました（[機能の確認の結果](#機能の確認の結果)・[速度と制限の確認](#速度と制限の確認)）。
+> AI 判定は Gemini の残高切れで確かめられなかったので、残高を足してから確かめます（[Phase 4](#phase-4-本番の切替05日--監視) の手順 7）。次は Phase 4 です。
+
 `cf.neko-and-plant.com`（Cloudflare Access の内側）に、`NEXT_PUBLIC_APP_BASE_URL=https://cf.neko-and-plant.com` でビルドしたものを出して確認します。
 2-4 のとおり、develop にマージしたものが Workers Builds でここに出ます。
 
@@ -840,8 +843,9 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 
 #### 機能の確認の結果
 
-2026-12-28〜29 に確かめました。スクリプト（curl で cf. と本番を見比べる）は `check` を2回（12-28 の 22 時台と 12-29 の 11 時台）流し、
-どちらも NG は 0 件でした。ブラウザでの確認は 12-29 に検証用の Google アカウントで行い、最後に退会しました。
+2026-12-28〜2027-01-01 に確かめ、**AI 判定（下）を除いて、すべて満たしました**。
+スクリプト（curl で cf. と本番を見比べる）は `check` を3回（12-28 の 22 時台、12-29 の 11 時台、2027-01-01 の 3 時台）流し、
+3回とも NG は 0 件でした。ブラウザでの確認は 12-29 に検証用の Google アカウントで行い、最後に退会しました。
 
 | # | 結果 | 確かめ方 |
 | --- | --- | --- |
@@ -853,10 +857,10 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 | V6 | OK（一覧と詳細が 200。件数は本番と同じ） | スクリプト。1時間ごとの更新は、本番のお知らせを変えずに済むよう、手元の workerd で間隔を縮めて確かめた |
 | V7 | OK（1時間以上たってから流すと作り直されていた。34 件） | スクリプト（`later`） |
 | V8 | OK（2回目からキャッシュから返る） | スクリプト（下の「[写真の表示](#写真の表示v8)」） |
-| V9 | OK（アプリが原因の CSP 違反は出ない）。**GA4 に届くかはまだ見ていない**（下） | スクリプト（script タグ 20 個のすべてに CSP と同じ nonce が付き、nonce はリクエストごとに変わる）とブラウザ |
+| V9 | OK（アプリが原因の CSP 違反は出ない。GA4 のリアルタイムにも数えられた） | スクリプト（script タグ 20 個のすべてに CSP と同じ nonce が付き、nonce はリクエストごとに変わる）とブラウザ。GA4 は 12-30 に、広告ブロッカーの無いブラウザで見た（下） |
 | V10 | OK（HTML と `/_next/static` の両方に、本番と同じ値） | スクリプト |
 | V11 | OK（200） | スクリプト。DB に繋がらないときの 503 は、手元の workerd で確かめた |
-| V12 | **まだ**（Worker に `ERROR_WEBHOOK_URL` を入れてから） | レスポンスの後に送る仕組みは、手元の workerd で確かめた |
+| V12 | OK（2027-01-01。scope `getNewsItem` の通知が Slack に届いた） | Worker に `ERROR_WEBHOOK_URL`（Slack の Incoming Webhook）をシークレットで入れ、スクリプトで存在しないお知らせを開いて 500 を1回起こした。レスポンスの後に送る仕組みは、先に手元の workerd でも確かめた |
 | V13 | OK（404 の画面、`/robots.txt`、`/manifest.webmanifest`） | スクリプト |
 | 退会 | OK（Storage の `posts`・`user_profiles`・`user_pets` に、そのユーザーのフォルダが残らない） | ブラウザ |
 
@@ -864,7 +868,7 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 
 - `www.googletagmanager.com`（GA4）と `static.cloudflareinsights.com`（Web Analytics）のスクリプトが `net::ERR_BLOCKED_BY_CLIENT`。
   ブラウザの広告ブロッカーが止めたもので、リクエストは出ているので CSP は通っている（CSP が止めるときは、リクエストを出す前に CSP 違反と出る）。
-  GA4 のリアルタイムに出なかったのもこのため。GA4 に届くかは、ブロッカーの無いブラウザで見る
+  GA4 のリアルタイムに出なかったのもこのため。ブロッカーの無いブラウザで開き直すと、GA4 のリアルタイムに数えられた（12-30）
 - `static.cloudflareinsights.com` は、ゾーンの Web Analytics の自動挿入（[Phase 4](#phase-4-本番の切替05日--監視) の事前）。
   本番のページにも入っていて、CSP と同じ nonce が付いていることを 2026-12-29 にもう一度確かめた
 - `/manifest.webmanifest` の読み込みが CSP（`default-src 'self'`）に止められた。cf. だけで起きる。ブラウザは manifest を Cookie なしで読みに行くので、
@@ -1042,7 +1046,8 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
     2026-12-29 の V9 では、cf. でも CSP に止められていなかった（[機能の確認の結果](#機能の確認の結果)）
   - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
-- Worker に `ERROR_WEBHOOK_URL` を入れ、V12（エラーの通知が届く）を確かめてある。手順 4 で通知を見るため
+- Worker に `ERROR_WEBHOOK_URL` を入れ、V12（エラーの通知が届く）を確かめてある。手順 4 で通知を見るため。
+  **済み**（2027-01-01。Worker のシークレットは本番に切り替えても使われる）
 - Cloudflare Images の無料枠（変換の組み合わせが月 5,000。元の画像と幅の組み合わせを月に1回数える）に収まるかを、写真の数から見積もる。
   超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）
 - develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）
@@ -1134,7 +1139,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | core の切り出し（Phase 1-2）で動作が変わる | 認可の漏れ、表示の崩れ | ドメインごとに PR を分け、既存のユニットテストと E2E を通す。認可は core の中で行い、core のテストで確かめる |
 | Prisma 8 の正式版が出て、7 系の保守が終わる | 依存の脆弱性に対応できなくなる | 8 は ORM の操作方法から変わるので、正式版が出たら 7 系の保守期間と移行手順を確認して別に計画する（P7） |
 | Hyperdrive のクエリキャッシュで古い値が返る | いいね数などが更新されない、ヘルスチェックが嘘をつく | キャッシュを無効にして作成する（Phase 2-2） |
-| レスポンス後の処理が打ち切られる | エラー通知が届かない | `after()` に載せる（Phase 1-3）。V12 で確認する |
+| レスポンス後の処理が打ち切られる | エラー通知が届かない | `after()` に載せる（Phase 1-3）。V12 で、Worker から通知が届くことを確かめた（2027-01-01） |
 | キャッシュの設定漏れ | お知らせや sitemap が更新されない、投稿が一覧に出ない | V4・V6・V7 で確認する |
 | Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader は無効。Email Obfuscation と Web Analytics の自動挿入は今の本番で CSP 違反なく動いている（P4）。V9 で確認し、違反が出たら無効にする（Phase 4） |
 | 手元から Worker をデプロイする | `.env.local` の値が Worker に埋め込まれる | `deploy` / `upload` のスクリプトを置かず、デプロイは Workers Builds だけで行う（2-3・[5](#5-環境変数の置き場)） |

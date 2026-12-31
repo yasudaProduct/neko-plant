@@ -860,7 +860,7 @@ push で始まるビルドは、2026-12-28 にこの記録（[#167](https://gith
 | V9 | OK（アプリが原因の CSP 違反は出ない。GA4 のリアルタイムにも数えられた） | スクリプト（script タグ 20 個のすべてに CSP と同じ nonce が付き、nonce はリクエストごとに変わる）とブラウザ。GA4 は 12-30 に、広告ブロッカーの無いブラウザで見た（下） |
 | V10 | OK（HTML と `/_next/static` の両方に、本番と同じ値） | スクリプト |
 | V11 | OK（200） | スクリプト。DB に繋がらないときの 503 は、手元の workerd で確かめた |
-| V12 | OK（2027-01-01。scope `getNewsItem` の通知が Slack に届いた） | Worker に `ERROR_WEBHOOK_URL`（Slack の Incoming Webhook）をシークレットで入れ、スクリプトで存在しないお知らせを開いて 500 を1回起こした。レスポンスの後に送る仕組みは、先に手元の workerd でも確かめた |
+| V12 | OK（2027-01-01。scope `getNewsItem` の通知が Slack に届いた） | Worker に `ERROR_WEBHOOK_URL`（Slack の Incoming Webhook）をシークレットで入れ、スクリプトで存在しないお知らせを開いて 500 を1回起こした。レスポンスの後に送る仕組みは、先に手元の workerd でも確かめた。この起こし方は、存在しないお知らせを 404 にしてからは使えない（[外から起こせる失敗は通知しない](../04-operations/monitoring.md#外から起こせる失敗は通知しない)） |
 | V13 | OK（404 の画面、`/robots.txt`、`/manifest.webmanifest`） | スクリプト |
 | 退会 | OK（Storage の `posts`・`user_profiles`・`user_pets` に、そのユーザーのフォルダが残らない） | ブラウザ |
 
@@ -1048,6 +1048,8 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
 - Worker に `ERROR_WEBHOOK_URL` を入れ、V12（エラーの通知が届く）を確かめてある。手順 4 で通知を見るため。
   **済み**（2027-01-01。Worker のシークレットは本番に切り替えても使われる）
+- 存在しないお知らせの ID を開かれても、500 とエラーの通知が出ない（Worker の通知が本番の通知になると、外から何度でも通知を飛ばせるため）。
+  **済み**（一覧に無い ID は Notion に問い合わせずに 404。[外から起こせる失敗は通知しない](../04-operations/monitoring.md#外から起こせる失敗は通知しない)）
 - Cloudflare Images の無料枠（変換の組み合わせが月 5,000。元の画像と幅の組み合わせを月に1回数える）に収まるかを、写真の数から見積もる。
   超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）
 - develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）

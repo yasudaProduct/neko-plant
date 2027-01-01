@@ -4,8 +4,8 @@
 
 | 対象 | ホスティング | デプロイ契機 |
 | --- | --- | --- |
-| アプリ | Vercel | Vercel の Git 連携 |
-| アプリ（移行中の検証用） | Cloudflare Workers（`cf.neko-and-plant.com`、Cloudflare Access の内側） | **develop へのマージ**で Workers Builds（[下の節](#デプロイworkers-builds)） |
+| アプリ | Cloudflare Workers（`neko-and-plant.com`。検証用の `cf.neko-and-plant.com` も同じ Worker で、Cloudflare Access の内側） | **main へのマージ**で Workers Builds（[下の節](#デプロイworkers-builds)） |
+| アプリ（移行期間中の戻し先） | Vercel | main へのマージで Vercel の Git 連携。移行計画の Phase 5 まで続ける（[戻し方](#本番を-vercel-に戻すロールバック)） |
 | データベース | Supabase（本番プロジェクトのみ） | main へのマージで GitHub Actions が `supabase db push` |
 
 アプリと DB の反映経路が**別々**である点に注意してください。
@@ -17,7 +17,7 @@ Vercel は `npm run vercel-build`（= `prisma generate && next build`）を使�
 `prisma generate` を挟むのは、Prisma Client がビルド時に必要なためです。
 生成物（`src/generated/prisma` と `src/generated/prisma-workers`）はコミットしないので、ビルドのたびにここで作り直します（[database.md](./database.md#prisma-の構成)）。
 Vercel のビルドは Workers 用の生成物（`prisma-workers`）を使いません（[database.md](./database.md#workers-向けのビルド)）。
-移行中の Cloudflare は、Workers Builds が `npx @opennextjs/cloudflare build` でビルドします（[下の節](#デプロイworkers-builds)）。
+本番の Cloudflare は、Workers Builds が `npx @opennextjs/cloudflare build` でビルドします（[下の節](#デプロイworkers-builds)）。
 
 ### Node.js のバージョン
 
@@ -157,7 +157,7 @@ Next.js を更新するときは `npm ls sharp postcss` で解決結果を確か
 #### `workers-build` ジョブが落ちたとき
 
 Cloudflare Workers（移行中。[下の節](#cloudflare-workers移行中)）向けのビルドを、PR の段階で確かめるジョブです（2026-12-28 に足した）。
-develop にマージすると Workers Builds が同じビルドをして `cf.neko-and-plant.com` に出すので、ここで落ちる変更はマージしません。
+main にマージすると Workers Builds が同じビルドをして本番に出すので、ここで落ちる変更はマージしません。
 
 | 落ちたステップ | 原因と直し方 |
 | --- | --- |
@@ -247,15 +247,16 @@ supabase db push                   # 適用
 ```
 feature/xxx ──▶ develop ──▶ main
                   │           │
-                  │           ├──▶ Vercel が本番デプロイ
+                  │           ├──▶ Workers Builds が本番（neko-and-plant.com と cf.neko-and-plant.com）にデプロイ
+                  │           ├──▶ Vercel にもデプロイ（移行期間中の戻し先。Phase 5 まで）
                   │           └──▶ GitHub Actions が supabase db push
                   │
-                  ├──▶ Check + Playwright が走る
-                  └──▶ Workers Builds が cf.neko-and-plant.com にデプロイ（移行中の検証用）
+                  └──▶ Check + Playwright が走る
 ```
 
 PR は `develop` 向けに作成します。`main` へのマージが本番反映のトリガーです。
-移行中は、`develop` へのマージで検証用の `cf.neko-and-plant.com` にもデプロイされます（本番の DB に繋がる。Access の内側）。
+検証用の `cf.neko-and-plant.com` は本番と同じ Worker なので、`main` へのマージで一緒に更新されます。
+`develop` へのマージでは、本番にも cf. にも出ません（移行計画の Phase 4 で、Workers Builds の本番ブランチを `main` に戻した）。
 
 ## リリース前チェックリスト
 
@@ -263,12 +264,13 @@ PR は `develop` 向けに作成します。`main` へのマージが本番反�
 2. マイグレーションを含む場合、`supabase db push --dry-run` の内容を確認した
 3. 破壊的なスキーマ変更の場合、アプリの新旧どちらのバージョンでも動くか検討した
 4. 新規テーブルがある場合、RLS と `supabase/tests/01_rls_structure.sql` を更新した
-5. 環境変数を追加した場合、**Vercel 側にも設定した**（`.env.example` だけでは本番に効きません）。
-   移行中は Cloudflare 側（Workers Builds のビルドの変数か、Worker の変数とシークレット。[置き分け](#環境変数)）にも設定した
+5. 環境変数を追加した場合、**Cloudflare 側に設定した**（Workers Builds のビルドの変数か、Worker の変数とシークレット。[置き分け](#環境変数)。
+   `.env.example` だけでは本番に効きません）。移行期間中は、戻し先の Vercel 側にも設定した
 
 ## 本番の環境変数
 
-Vercel のプロジェクト設定に持ちます。`.env.example` は雛形であって反映経路ではありません。
+本番は Cloudflare（Workers Builds のビルドの変数と、Worker の変数とシークレット。[置き分け](#環境変数)）に持ちます。
+移行期間中は、戻し先の Vercel のプロジェクト設定にも同じものを持ちます。`.env.example` は雛形であって反映経路ではありません。
 
 | 変数 | 用途 |
 | --- | --- |
@@ -285,13 +287,24 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 
 ## Cloudflare Workers（移行中）
 
-[移行計画](../05-backlog/cloudflare-migration-plan.md)の Phase 2〜3 の間、Vercel の本番はそのままにして、
-同じアプリを Cloudflare Workers（OpenNext）でも動かして確かめます。本番の切り替えは移行計画の Phase 4 です。
+本番は、[移行計画](../05-backlog/cloudflare-migration-plan.md)の Phase 4 で Vercel から Cloudflare Workers（OpenNext）に切り替えました。
+Phase 2〜3 では、Vercel の本番はそのままにして、検証用のサブドメインで同じアプリを動かして確かめました。
+移行期間中（Phase 5 まで）は、main へのマージで Vercel にもデプロイを続け、戻し先にします（[戻し方](#本番を-vercel-に戻すロールバック)）。
 
 ### 公開先
 
-- Worker `neko-plant` は、`cf.neko-and-plant.com`（`wrangler.jsonc` の `routes` のカスタムドメイン）だけで公開する。
-  **Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。2026-12-27 に、最初のデプロイの前に設定した
+- Worker `neko-plant` は、`wrangler.jsonc` の `routes` にあるカスタムドメイン2つで公開する
+  - `neko-and-plant.com`: 本番。移行計画の Phase 4 で、Vercel を向いていた A レコードから付け替えた
+  - `cf.neko-and-plant.com`: 検証用。**Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。
+    2026-12-27 に、最初のデプロイの前に設定した。移行計画の Phase 5 で外す
+- **ドメインの設定は `wrangler.jsonc` の `routes` が正。** `wrangler deploy` は、`routes` に書いたカスタムドメインを Worker のすべてとして扱い、
+  書いていないものを外す（[Cloudflare の文書](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth)。
+  wrangler 4.177.0 は、カスタムドメインを `override_scope` 付きで送っている）。ダッシュボードの Domains & Routes で足したドメインは、
+  次のデプロイで消える。ドメインを足すときも外すときも、`routes` を直して PR にする
+- **Workers Builds のデプロイは、同じ名前の DNS レコードを確認なしで置き換える。** wrangler は、手元の端末では確認を求めるが、
+  端末でない CI では `override_existing_dns_record` を付けて送る。本番の切り替えでは、これで Vercel を向いている A レコードが
+  Worker のものに置き換わる（手で消さないので、消してから足すまでの名前が引けない時間も出ない）。
+  逆に、Vercel に戻したあとで `routes` を戻し忘れると、次のデプロイでまた Worker に付け替わる（下の「[本番を Vercel に戻す](#本番を-vercel-に戻すロールバック)」）
 - `workers.dev` のアドレスとプレビュー URL は無効にしてある（`workers_dev: false`・`preview_urls: false`）。Access を通らずに入れる入口を作らないため
 - Access は `cf.neko-and-plant.com` のホスト名で守る。アカウントの Workers をまとめて Access で守る設定は使わない。
   OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker（`open-next-cache-populate`）まで止まるため
@@ -300,6 +313,22 @@ Vercel のプロジェクト設定に持ちます。`.env.example` は雛形で�
 - **アカウントの workers.dev のサブドメインは登録しておく。** 補助の Worker は、デプロイのあいだだけ
   `open-next-cache-populate.<サブドメイン>.workers.dev` で動く（wrangler のリモートの開発セッション。`wrangler.jsonc` は読まないので、
   上の `workers_dev: false` は効かない）。サブドメインが無いと、Workers Builds のデプロイがキャッシュの書き込みで失敗する
+
+### 本番を Vercel に戻す（ロールバック）
+
+本番の Worker で困ったことが起き、すぐに直せないときの戻し方です。移行期間中（移行計画の Phase 5 まで）だけ使えます。
+DB は共通なので、切り替えのあとに作られた投稿もそのまま残ります。
+main へのマージで Vercel にもデプロイを続けているので、戻した先は main の最新のコードです。
+
+1. Workers & Pages → `neko-plant` → Settings → Domains & Routes で、`neko-and-plant.com` を外す（Worker のレコードが消える）
+2. すぐに、DNS → Records で A レコードを足す。名前は `@`、IPv4 アドレスは `76.76.21.21`（Vercel）、プロキシは **DNS only**。
+   1 と 2 のあいだは名前が引けないので、続けて行う。
+   DNS only にするのは、Vercel の証明書が切れていても Vercel が取り直せるようにするため
+   （プロキシを通すと、Cloudflare は Vercel に https で繋ぐので、Vercel の証明書が要る。SSL/TLS は Full (strict)）
+3. **main に次のマージをする前に**、`wrangler.jsonc` の `routes` から `neko-and-plant.com` を消す変更を main まで入れる。
+   消さないと、次の Workers Builds のデプロイが 2 の A レコードを置き換えて、また Worker に付け替える（上の「[公開先](#公開先)」）
+
+Vercel の設定は変えません。切り替えのあと、Vercel の画面にはドメインの設定が正しくないと出ますが、問題ありません。
 
 ### 設定ファイル
 
@@ -377,7 +406,8 @@ Supabase Storage の写真は、表示のたびに取り直して変換してい
   ブラウザに残った分は消せない
 - 手元の `npm run preview` と CI の `e2e (workers)` でも、手元の模擬の Cache API（`.wrangler/` に保存）を通る
 - 料金: Workers の料金の説明に Cache API の項目は無い（リクエストと CPU 時間は今までどおり数えられる）。Images の変換は「元画像と変換の組み合わせ」を
-  月に 1 回数えるので、キャッシュしても数は減らない（無料枠は月 5,000 で、超えると新しい変換が `9422` のエラーになる。扱いは移行計画の Phase 4 の前に決める）
+  月に 1 回数えるので、キャッシュしても数は減らない（無料枠は月 5,000 で、超えると新しい変換が `9422` のエラーになる。
+  2027-01-01 の見積もりでは無料枠の約 2% なので、有料にしない。移行計画の Phase 4 の「事前」）
 - OpenNext を上げるときは、`cloudflare-worker.mjs` の書き方（OpenNext の [Custom Worker](https://opennext.js.org/cloudflare/howtos/custom-worker) の説明）が
   変わっていないか、写真の処理が自分で `Cache-Control` を付けるようになっていないか、形式の選び方が変わっていないかを確かめる
 
@@ -392,8 +422,8 @@ Supabase Storage の写真は、表示のたびに取り直して変換してい
 
 ### デプロイ（Workers Builds）
 
-Cloudflare の Git 連携（Workers Builds）が、**`develop` への push（マージ）で**ビルドとデプロイを行います（2026-12-27 に繋いだ）。
-本番ブランチを `develop` にしているのは検証のあいだだけで、本番の切り替え（移行計画の Phase 4）で `main` に戻します。
+Cloudflare の Git 連携（Workers Builds）が、**`main` への push（マージ）で**ビルドとデプロイを行います（2026-12-27 に繋いだ）。
+検証のあいだ（Phase 2〜3）は本番ブランチを `develop` にしていて、本番の切り替え（移行計画の Phase 4）で `main` に戻しました。
 決めた理由と、繋いだときの結果は移行計画の [2-4](../05-backlog/cloudflare-migration-plan.md#2-4-デプロイ経路) にあります。
 
 次の設定は**ダッシュボードにしか無い**ので、変えたらこの表も直します（Workers & Pages → `neko-plant` → Settings → Build）。
@@ -401,17 +431,17 @@ Cloudflare の Git 連携（Workers Builds）が、**`develop` への push（マ
 | 設定 | 値 |
 | --- | --- |
 | リポジトリ | `yasudaProduct/neko-plant`（ルートディレクトリはリポジトリの直下） |
-| 本番ブランチ（Branch control） | `develop`。本番以外のブランチのビルド（プレビュー）は無効 |
+| 本番ブランチ（Branch control） | `main`（Phase 4 で `develop` から戻した）。本番以外のブランチのビルド（プレビュー）は無効 |
 | ビルドコマンド | `npx @opennextjs/cloudflare build` |
 | デプロイコマンド | `npx @opennextjs/cloudflare deploy` |
 | プレビューコマンド | `npx wrangler preview`（必須の欄なので既定の値を入れた。プレビューのビルドが無効なので動かない） |
-| ビルドの変数 | `NEXT_PUBLIC_*` と、シークレットの `DATABASE_URL`・`NOTION_API_KEY`・`NOTION_DATABASE_ID`（上の「環境変数」） |
+| ビルドの変数 | `NEXT_PUBLIC_*` と、シークレットの `DATABASE_URL`・`NOTION_API_KEY`・`NOTION_DATABASE_ID`（上の「環境変数」）。`NEXT_PUBLIC_APP_BASE_URL` は `https://neko-and-plant.com`（Phase 4 で cf. の URL から変えた） |
 | API トークン | Workers Builds が作った `neko-plant build token`（権限が広い。移行計画の「リスクと対策」） |
 
 - コマンドは scope 付きの `@opennextjs/cloudflare` で書く。scope の無い `opennextjs-cloudflare` は npm で OpenNext の管理者とは別の人が押さえている名前で、
   依存が入っていないときに `npx` がそちらを取ってくるため（`package.json` のスクリプトは依存のコマンドを直接使うので、そのままでよい）
 - ビルドの結果とログは、Worker の Deployments タブの下にある View build history で見る（ログは90日残る）。
-  push（develop へのマージ）で始まったビルドは、コミットに `Workers Builds: neko-plant` のチェックを付ける（2026-12-28 に確認）。
+  push（main へのマージ）で始まったビルドは、コミットに `Workers Builds: neko-plant` のチェックを付ける（2026-12-28 に develop で確認）。
   ダッシュボードや Deploy Hook から始めたビルドは、チェックを付けない
 - PR の段階では、CI の `workers-build` ジョブが同じビルドを確かめる（[落ちたとき](#workers-build-ジョブが落ちたとき)）
 - コードを変えずにビルドし直す（ビルドの変数を変えたときなど）には、ビルドの履歴の「…」から Retry build を使うか、Deploy Hook を呼ぶ。

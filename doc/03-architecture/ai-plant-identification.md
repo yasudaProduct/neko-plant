@@ -39,9 +39,9 @@ AI の API がエラーを返したときは、Server Action が失敗（「AI�
 **判定がすべて失敗するときは、まずログでこのエラーの中身を見ます。**
 
 - 2026-12-29 には、Gemini が HTTP 402（`Your prepayment credits are depleted`）を返していた。Gemini API の前払いの残高が無くなったときの応答で、
-  Google AI Studio の Billing で残高を足すと戻る。本番と検証環境（Workers）は同じキーを使っているので、両方とも止まる
+  Google AI Studio の Billing で残高を足すと戻る。本番の Worker（検証用の cf. も同じ Worker）と、戻し先の Vercel は同じキーを使っているので、どれも止まる
 - 残高を足すまで止めておくなら、API キーの環境変数を外す。上の「未設定時の挙動」になり、エラーの表示・API の呼び出し・通知が止まる
-  （Vercel は環境変数を変えたあとに再デプロイが要る）
+  （Worker は、ダッシュボードの「変数とシークレット」で値を変えて「デプロイ」を押すとすぐ効く。Vercel は環境変数を変えたあとに再デプロイが要る）
 
 ## 処理の流れ
 

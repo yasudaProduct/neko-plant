@@ -295,7 +295,7 @@ Phase 2〜3 では、Vercel の本番はそのままにして、検証用のサ�
 
 - Worker `neko-plant` は、`wrangler.jsonc` の `routes` にある2つの入口で公開する
   - `neko-and-plant.com`: 本番。**ルート**（`neko-and-plant.com/*`）で、Vercel を向いた A レコード（`76.76.21.21`、プロキシあり）を残したまま、
-    その手前で Worker がすべてのリクエストに答える。移行計画の Phase 4 で足した。DNS を変えずに切り替え、ルートを消すだけで Vercel に戻せるようにするため
+    その手前で Worker がすべてのリクエストに答える。移行計画の Phase 4 で足し、2027-01-01 に切り替えた。DNS を変えずに切り替え、ルートを消すだけで Vercel に戻せるようにするため
   - `cf.neko-and-plant.com`: 検証用の**カスタムドメイン**。**Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。
     2026-12-27 に、最初のデプロイの前に設定した。移行計画の Phase 5 で外す
 - **Worker から自分のサイトの URL に問い合わせない。** ルートの Worker が同じゾーンの URL を `fetch()` すると、Worker ではなく

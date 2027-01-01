@@ -4,7 +4,7 @@
 
 | 対象 | ホスティング | デプロイ契機 |
 | --- | --- | --- |
-| アプリ | Cloudflare Workers（`neko-and-plant.com`。検証用の `cf.neko-and-plant.com` も同じ Worker で、Cloudflare Access の内側） | **main へのマージ**で Workers Builds（[下の節](#デプロイworkers-builds)） |
+| アプリ | Cloudflare Workers（`neko-and-plant.com` はルートで公開。検証用の `cf.neko-and-plant.com` も同じ Worker で、Cloudflare Access の内側。[公開先](#公開先)） | **main へのマージ**で Workers Builds（[下の節](#デプロイworkers-builds)） |
 | アプリ（移行期間中の戻し先） | Vercel | main へのマージで Vercel の Git 連携。移行計画の Phase 5 まで続ける（[戻し方](#本番を-vercel-に戻すロールバック)） |
 | データベース | Supabase（本番プロジェクトのみ） | main へのマージで GitHub Actions が `supabase db push` |
 
@@ -293,18 +293,26 @@ Phase 2〜3 では、Vercel の本番はそのままにして、検証用のサ�
 
 ### 公開先
 
-- Worker `neko-plant` は、`wrangler.jsonc` の `routes` にあるカスタムドメイン2つで公開する
-  - `neko-and-plant.com`: 本番。移行計画の Phase 4 で、Vercel を向いていた A レコードから付け替えた
-  - `cf.neko-and-plant.com`: 検証用。**Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。
+- Worker `neko-plant` は、`wrangler.jsonc` の `routes` にある2つの入口で公開する
+  - `neko-and-plant.com`: 本番。**ルート**（`neko-and-plant.com/*`）で、Vercel を向いた A レコード（`76.76.21.21`、プロキシあり）を残したまま、
+    その手前で Worker がすべてのリクエストに答える。移行計画の Phase 4 で足した。DNS を変えずに切り替え、ルートを消すだけで Vercel に戻せるようにするため
+  - `cf.neko-and-plant.com`: 検証用の**カスタムドメイン**。**Cloudflare Access のアプリで、許可した人だけが入れるようにする**（本番の DB に繋ぐため）。
     2026-12-27 に、最初のデプロイの前に設定した。移行計画の Phase 5 で外す
-- **ドメインの設定は `wrangler.jsonc` の `routes` が正。** `wrangler deploy` は、`routes` に書いたカスタムドメインを Worker のすべてとして扱い、
+- **Worker から自分のサイトの URL に問い合わせない。** ルートの Worker が同じゾーンの URL を `fetch()` すると、Worker ではなく
+  A レコードの行き先（Vercel）に届く（[Cloudflare の文書](https://developers.cloudflare.com/workers/configuration/routing/routes/)）。
+  今は、写真の変換の元の画像は Supabase Storage の URL か、Worker の中の静的ファイル（`ASSETS` のバインディング）から取り、
+  アプリも自分の URL を `fetch()` しない（2027-01-01 に確かめた）
+- **ドメインの設定は `wrangler.jsonc` の `routes` が正。** `wrangler deploy` は、`routes` に書いたルートとカスタムドメインを Worker のすべてとして扱い、
   書いていないものを外す（[Cloudflare の文書](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth)。
-  wrangler 4.177.0 は、カスタムドメインを `override_scope` 付きで送っている）。ダッシュボードの Domains & Routes で足したドメインは、
-  次のデプロイで消える。ドメインを足すときも外すときも、`routes` を直して PR にする
-- **Workers Builds のデプロイは、同じ名前の DNS レコードを確認なしで置き換える。** wrangler は、手元の端末では確認を求めるが、
-  端末でない CI では `override_existing_dns_record` を付けて送る。本番の切り替えでは、これで Vercel を向いている A レコードが
-  Worker のものに置き換わる（手で消さないので、消してから足すまでの名前が引けない時間も出ない）。
-  逆に、Vercel に戻したあとで `routes` を戻し忘れると、次のデプロイでまた Worker に付け替わる（下の「[本番を Vercel に戻す](#本番を-vercel-に戻すロールバック)」）
+  wrangler 4.177.0 は、ルートを Worker ごとに `PUT` し、カスタムドメインを `override_scope` 付きで送っている）。
+  ダッシュボードの Domains & Routes で足したものは、次のデプロイで消える。足すときも外すときも、`routes` を直して PR にする。
+  逆に、ダッシュボードでルートを消して Vercel に戻したあとで `routes` を戻し忘れると、次のデプロイでまたルートが付く
+  （下の「[本番を Vercel に戻す](#本番を-vercel-に戻すロールバック)」）
+- **カスタムドメインは、同じ名前の DNS レコード（A など）があると付けられない。** 2027-01-01 に本番をカスタムドメインで付け替えようとしたところ、
+  Workers Builds のデプロイが `Hostname 'neko-and-plant.com' already has externally managed DNS records (A, CNAME, etc). Delete them first or try a different hostname. [code: 100117]`
+  で失敗した（Worker のアップロードまでは通り、本番は Vercel のままだった）。wrangler 4.177.0 は、端末でない CI では上書きの指定
+  （`override_existing_dns_record`）を付けて送る作りだが、API が断った（ビルドのトークンに DNS の権限が無いためかもしれないが、確かめていない）。
+  A レコードを消してから付けると、付くまで名前が引けず、その答えを DNS のキャッシュがしばらく覚えるので、本番はルートにした（移行計画の Phase 4）
 - `workers.dev` のアドレスとプレビュー URL は無効にしてある（`workers_dev: false`・`preview_urls: false`）。Access を通らずに入れる入口を作らないため
 - Access は `cf.neko-and-plant.com` のホスト名で守る。アカウントの Workers をまとめて Access で守る設定は使わない。
   OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker（`open-next-cache-populate`）まで止まるため
@@ -320,15 +328,16 @@ Phase 2〜3 では、Vercel の本番はそのままにして、検証用のサ�
 DB は共通なので、切り替えのあとに作られた投稿もそのまま残ります。
 main へのマージで Vercel にもデプロイを続けているので、戻した先は main の最新のコードです。
 
-1. Workers & Pages → `neko-plant` → Settings → Domains & Routes で、`neko-and-plant.com` を外す（Worker のレコードが消える）
-2. すぐに、DNS → Records で A レコードを足す。名前は `@`、IPv4 アドレスは `76.76.21.21`（Vercel）、プロキシは **DNS only**。
-   1 と 2 のあいだは名前が引けないので、続けて行う。
-   DNS only にするのは、Vercel の証明書が切れていても Vercel が取り直せるようにするため
+1. Workers & Pages → `neko-plant` → Settings → Domains & Routes で、ルート `neko-and-plant.com/*` を消す。
+   Vercel を向いた A レコードを残してあるので、消すとすぐに Vercel が答えるようになる。DNS は変えない
+2. 開いて 526（Cloudflare が Vercel の証明書を受け付けない）が出たら、Vercel の証明書が切れている。
+   Worker がすべてのリクエストに答えているあいだは、Vercel は証明書を取り直せない（確かめのリクエストも Worker が受けるため）。
+   DNS → Records で A レコード `@` のプロキシを **DNS only** に変えると、Vercel に直接届くようになり、Vercel が取り直す
    （プロキシを通すと、Cloudflare は Vercel に https で繋ぐので、Vercel の証明書が要る。SSL/TLS は Full (strict)）
-3. **main に次のマージをする前に**、`wrangler.jsonc` の `routes` から `neko-and-plant.com` を消す変更を main まで入れる。
-   消さないと、次の Workers Builds のデプロイが 2 の A レコードを置き換えて、また Worker に付け替える（上の「[公開先](#公開先)」）
+3. **main に次のマージをする前に**、`wrangler.jsonc` の `routes` から本番のルートを消す変更を main まで入れる。
+   消さないと、次の Workers Builds のデプロイでまたルートが付く（上の「[公開先](#公開先)」）
 
-Vercel の設定は変えません。切り替えのあと、Vercel の画面にはドメインの設定が正しくないと出ますが、問題ありません。
+Vercel の設定は変えません。
 
 ### 設定ファイル
 

@@ -22,7 +22,7 @@
 | 移さないもの | Supabase（DB / Auth / Storage）。**データ移行は発生しない** |
 | 実行方式 | [OpenNext の Cloudflare アダプタ](https://opennext.js.org/cloudflare)（`@opennextjs/cloudflare`）で Workers 上の Node.js 互換ランタイムに載せる。Edge ランタイム前提の旧 `next-on-pages`（Pages）は使わない |
 | 進め方 | **両方で動く変更を先に Vercel で本番に出し、最後に基盤だけを切り替える**。切替の PR を小さくし、問題が出たときに原因を基盤に絞り込めるようにする |
-| ロールバック | DB が共通なので、**DNS を Vercel に戻すだけ**で戻せる（次に main にマージする前に、`wrangler.jsonc` の `routes` も戻す。[Phase 4](#phase-4-本番の切替05日--監視) のロールバック）。安定するまで Vercel プロジェクトは消さない |
+| ロールバック | DB が共通なので、**本番の Worker のルートを外すだけ**で Vercel に戻せる（Vercel を向いた A レコードを残してある。次に main にマージする前に、`wrangler.jsonc` の `routes` も戻す。[Phase 4](#phase-4-本番の切替05日--監視) のロールバック）。安定するまで Vercel プロジェクトは消さない |
 
 ### 今回やらないこと
 
@@ -1075,15 +1075,21 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
    `cf.neko-and-plant.com`（Access の内側）で表示を確認する（`workers.dev` は無効にしてある）。
    このときの main の `routes` は cf. だけなので、本番のドメインには触らない。
    cf. ではログインを確かめない（`NEXT_PUBLIC_APP_BASE_URL` を本番にしたので、ログインの戻り先が本番になる）
-2. `wrangler.jsonc` の `routes` に `neko-and-plant.com` を足す PR を develop に出してマージし、続けて develop → main の PR をマージする。
+2. `wrangler.jsonc` の `routes` に本番を足す PR を develop に出してマージし、続けて develop → main の PR をマージする。
    **このマージのあとの Workers Builds のデプロイが切り替えになる**（[公開先](../04-operations/deployment.md#公開先)）
+   - 本番は**ルート**（`neko-and-plant.com/*`）で足す。Vercel を向いた A レコード（プロキシあり）はそのまま残し、その手前で Worker が答える。
+     DNS を変えないので、名前が引けない時間は出ない。Worker は自分の URL に問い合わせないので、Vercel には何も届かない
    - ダッシュボードの Domains & Routes では足さない。ドメインは `routes` が正で、ダッシュボードで足したものは次のデプロイで外れるため
-   - デプロイが、Vercel を向いている A レコードを Worker のものに置き換える（CI からのデプロイは、確認なしで置き換える）。
-     A レコードは手で消さない。手で消さないので、名前が引けない時間も出ない
    - **手順 1 より前に、この PR を develop にマージしない。** 本番ブランチが develop のままだと、develop へのマージで本番が切り替わる
      （コードは develop のもの、`NEXT_PUBLIC_APP_BASE_URL` は cf. のままになる）
-   - 切り替えの直後は、カスタムドメインの証明書の発行などで数分不安定になるかもしれない。アクセスの少ない時間に行う
    - `www` のレコードは無いので、扱わない
+   - **最初はカスタムドメインで足そうとして、失敗した**（2027-01-01。[#184](https://github.com/yasudaProduct/neko-plant/pull/184)・[#185](https://github.com/yasudaProduct/neko-plant/pull/185)）。
+     main へのマージのあとの Workers Builds のデプロイは、Worker のアップロードまでは通ったが、カスタムドメインを付けるところで
+     `Hostname 'neko-and-plant.com' already has externally managed DNS records (A, CNAME, etc). Delete them first or try a different hostname. [code: 100117]`
+     で失敗した（09:23Z）。本番は Vercel のままで、マージの前後 15 分に本番を 60 回 GET して、すべて Vercel から 200 だった。
+     wrangler は端末でない CI では上書きの指定を付けて送るので、A レコードが置き換わると見ていたが、API が断った
+     （ビルドのトークンに DNS の権限が無いためかもしれないが、確かめていない）。
+     A レコードを消してから付け直す手もあるが、付くまで名前が引けず、その答えを DNS のキャッシュがしばらく覚えるので、ルートに変えた
 3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する
 4. 1〜2時間、Workers Logs と Webhook の通知を見る。外形監視（UptimeRobot）はまだ無いので、最初の1時間は `/api/health` とトップを外から1分ごとに GET して確かめる。
    外形監視は切り替えのあとで作る（事前の Bot Fight Mode の項目）
@@ -1096,9 +1102,9 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
 
 **ロールバック**
 
-Workers のカスタムドメインを外し、Vercel 向けの A レコード（`@`、`76.76.21.21`、**DNS only**）を足します。
-切替の前のレコードはプロキシを通していましたが（P4）、戻すときは DNS only にします（Vercel の証明書が切れていても、Vercel が取り直せるように）。
-次に main にマージする前に、`wrangler.jsonc` の `routes` から `neko-and-plant.com` を消します（消さないと、次のデプロイでまた Worker に付け替わる）。
+Worker の本番のルート（`neko-and-plant.com/*`）を外します。Vercel を向いた A レコードを残してあるので、外すとすぐに Vercel が答えます。
+526 が出たら Vercel の証明書が切れているので、A レコードを DNS only に変えて Vercel に取り直させます（ルートのあいだは、Vercel は証明書を取り直せない）。
+次に main にマージする前に、`wrangler.jsonc` の `routes` から本番のルートを消します（消さないと、次のデプロイでまたルートが付く）。
 手順は [本番を Vercel に戻す](../04-operations/deployment.md#本番を-vercel-に戻すロールバック) にあります。
 DB は共通なので、切替後に作られた投稿もそのまま残ります。
 
@@ -1108,10 +1114,15 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 ### Phase 5: 後片付け（0.5日。切替の2〜4週間後）
 
 - `workers_dev` と、不要ならプレビュー URL を無効にする（canonical は本番 URL を指しているが、`*.workers.dev` で本番と同じ内容が見える状態は残さない）
+- 本番の入口を決め直す（Phase 4 で、本番はルートにして Vercel を向いた A レコードを残した）。ルートのまま使うなら、A レコードの行き先を
+  どこにも繋がらない決まりのアドレス `192.0.2.0`（プロキシあり）に書き換える（消さずに書き換えるので、名前が引けない時間は出ない。
+  [Cloudflare の文書](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)）。
+  カスタムドメインに移すなら、A レコードを消してから付けることになり、付くまで名前が引けない（Phase 4 の手順 2）
 - `package.json` の `vercel-build` を削除する。`.gitignore` の `.vercel` も削除する
 - Prisma の生成物の差し替え（P9）は残す。Node.js 用の生成物は、開発とテスト（`next dev`・Vitest・E2E のシード）で使い続ける
 - 4.5MB 上限を前提にしたコメントを直す（D14）。`MAX_PROCESSED_IMAGE_SIZE`（4MB）の値は変えず、理由を書き換える
-- 検証用サブドメインと Cloudflare Access のアプリを削除する。Supabase Auth の検証用 Redirect URL は Phase 3 のあとに削除する
+- 検証用サブドメインと Cloudflare Access のアプリを削除する。`wrangler.jsonc` の `routes` から cf. を外し、
+  カスタムドメインを付けたときにできた cf. の証明書（SSL/TLS → Edge Certificates）も消す（カスタムドメインを外しても、証明書は残るため）。Supabase Auth の検証用 Redirect URL は Phase 3 のあとに削除する
   （AI 判定の確認のために足し直していたら、ここで削除する）
 - Vercel のプロジェクトを削除し、プランを解約する
 - 下記のドキュメントを更新し、本書を `99-archive/` へ移す
@@ -1173,6 +1184,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | Workers Builds のトークンの権限が広い | トークンが漏れると、Workers 以外（R2・KV・Queues・メールのルーティングなど）まで操作される | トークンは Cloudflare の中だけで使い、GitHub には置かない。デプロイに要る権限（Workers のスクリプト・ルート、D1、Hyperdrive、R2 など）に絞るかを Phase 5 までに決める。絞るなら、絞ったあとにビルドとデプロイが通ることを確かめる（2-4） |
 | `next/image` の最適化がキャッシュされない | 画像の表示が遅くなる。変換の数は「元画像と設定の組み合わせを月に1回」なので料金は増えない | V8 で 1 枚 1〜2 秒かかったので、Worker の入口で変換の結果を Cache API に 4 時間置くようにした（Phase 3。[写真の表示](#写真の表示v8)）。2026-12-29 に、2回目からキャッシュから返る（0.6 秒台）ことを cf. で確かめた |
 | Cloudflare Images の無料枠を超える | 新しい写真の変換が `9422` のエラーになり、写真が出ない | 月 5,000 の組み合わせに収まるかを Phase 4 の前に見積もり、超えそうなら有料にする |
+| 本番をルートで公開している（Phase 4） | Worker から自分のサイトの URL を `fetch()` すると、Worker ではなく A レコードの行き先（Vercel）に届く | 自分の URL に問い合わせない作りを保つ（[公開先](../04-operations/deployment.md#公開先)）。Phase 5 で入口を決め直す |
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
 | 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ（`workers.dev` とプレビュー URL も無効）、検証用アカウントだけで操作して後で消す |
 | デプロイ直後に古いタブの Server Action が失敗する | 投稿などが1回失敗する | Vercel でも Skew Protection を使っていなければ今と同じ。OpenNext の `skewProtection` は実験扱いなので、今回は入れない |

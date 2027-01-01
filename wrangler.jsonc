@@ -24,18 +24,20 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
-  // 公開先（カスタムドメイン）。本番の neko-and-plant.com と、検証用の cf.neko-and-plant.com。
-  // cf. は Cloudflare Access で自分だけが入れるようにしてある（本番の DB を使うため）。移行計画の Phase 5 で外す。
-  // この一覧が Worker のカスタムドメインのすべてになる。wrangler deploy は、ここに無いカスタムドメインを外すので、
-  // ダッシュボードで足したドメインは次のデプロイで消える。ドメインを足すときも外すときも、ここを直す。
-  // Workers Builds のデプロイは、同じ名前の DNS レコードを確認なしで置き換える。本番の切り替えでは、これで
-  // Vercel を向いている A レコードが Worker のものに置き換わる。Vercel に戻したときは、次に main にマージする前に
-  // neko-and-plant.com の項目を消す（消さないと、次のデプロイでまた Worker に付け替わる）。
+  // 公開先。この一覧が Worker のルートとカスタムドメインのすべてになる。wrangler deploy は、ここに無いものを外すので、
+  // ダッシュボードで足したものは次のデプロイで消える。足すときも外すときも、ここを直す。
+  // - 本番の neko-and-plant.com はルート。Vercel を向いた A レコード（プロキシあり）を残したまま、その手前で Worker が答える。
+  //   DNS を変えずに切り替え、ダッシュボードでルートを消すだけで Vercel に戻せるようにするため（移行計画の Phase 4。
+  //   カスタムドメインは、同じ名前の A レコードがあって付けられなかった）。ルートの Worker が自分のサイトの URL を fetch すると
+  //   Vercel に届くので、自分の URL には問い合わせない。Vercel に戻したときは、次に main にマージする前にこの項目を消す
+  //   （消さないと、次のデプロイでまたルートが付く）
+  // - 検証用の cf.neko-and-plant.com はカスタムドメイン。Cloudflare Access で自分だけが入れるようにしてある（本番の DB を使うため）。
+  //   移行計画の Phase 5 で外す
   // 詳しくは doc/04-operations/deployment.md の「公開先」と「本番を Vercel に戻す（ロールバック）」
   "routes": [
     {
-      "pattern": "neko-and-plant.com",
-      "custom_domain": true
+      "pattern": "neko-and-plant.com/*",
+      "zone_name": "neko-and-plant.com"
     },
     {
       "pattern": "cf.neko-and-plant.com",

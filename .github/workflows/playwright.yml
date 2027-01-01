@@ -6,6 +6,13 @@ on:
     branches: [main, master, develop]
 jobs:
   e2e:
+    # 同じ手順で2つの組を流す（→ doc/02-development/testing.md）。片方が落ちても、もう片方は最後まで流す
+    # - dev: `next dev` に対して全部のプロジェクトを流す。pgTAP もこちらだけで流す
+    # - workers: 本番と同じ Workers 向けのビルドを workerd（opennextjs-cloudflare preview）で動かし、デスクトップのテスト（@public・@user・@admin）を流す
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [dev, workers]
     # ubuntu-latest は 2026-10〜11 に Ubuntu 26.04 へ段階移行中。
     # Supabase CLI など他の手順の前提が変わらないよう、OS は明示的に固定する。
     runs-on: ubuntu-24.04
@@ -39,16 +46,26 @@ jobs:
         run: |
           supabase start -x studio,edge-runtime,imgproxy,mailpit
 
+      # Supabase の API（:54321）の先で Auth が応答するのを待つ。supabase start はサービスの起動を確かめてから戻るので、
+      # ふつうは1回目で応答する。2分たっても応答が無ければ、あとのシードや E2E でわかりにくく落ちる前に、ここで止める。
+      # /health はローカルの Supabase には無い（404 になり、待ち切るまで進まない）ので使わない
       - name: Wait for Supabase API
         run: |
           for i in {1..60}; do
-            curl -sf http://127.0.0.1:54321/health && break
+            if curl -sf -o /dev/null http://127.0.0.1:54321/auth/v1/health; then
+              echo "Supabase の API が応答しました（${i} 回目）"
+              exit 0
+            fi
             sleep 2
           done
+          echo "::error::Supabase の API（/auth/v1/health）が2分たっても応答しませんでした"
+          exit 1
 
       # RLS・ストレージポリシーの pgTAP テスト（マイグレーション適用済みのローカルDBに対して実行）
-      # Playwright のブラウザインストールや E2E より先に実行して早期に失敗させる
+      # Playwright のブラウザインストールや E2E より先に実行して早期に失敗させる。
+      # DB は2つの組で同じなので、dev の組だけで流す
       - name: Run pgTAP database tests
+        if: matrix.target == 'dev'
         run: supabase test db
 
       # Supabaseの接続情報を環境変数に設定
@@ -65,7 +82,7 @@ jobs:
         run: |
           supabase status --output json
 
-      - name: Write .env.local for Next dev and seed
+      - name: Write .env.local for the app and seed
         run: |
           cat > .env.local << EOF
           NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL:-http://127.0.0.1:54321}
@@ -82,6 +99,16 @@ jobs:
 
       - name: Generate Prisma Client
         run: npx prisma generate
+
+      # workers の組だけ。Workers Builds と同じコマンドで、本番と同じビルドを作る。
+      # 上の .env.local の値は Worker に埋め込まれ、実行時の変数として使われる（AI 判定の設定は playwright.config.ts が --var で上書きする）。
+      # 起動は playwright.config.ts の webServer（opennextjs-cloudflare preview）が行う
+      - name: Build for Workers
+        if: matrix.target == 'workers'
+        run: npx @opennextjs/cloudflare build
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          NEXT_TELEMETRY_DISABLED: "1"
 
       # スキーマ（posts / post_plants / post_pets / post_likes 等）と RLS/ストレージ
       # ポリシーは supabase/migrations/*.sql に含まれるため、上の "Start Supabase" で
@@ -115,12 +142,14 @@ jobs:
 
       - name: Run E2E tests
         run: npm run e2e
+        env:
+          E2E_TARGET: ${{ matrix.target }}
 
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.target }}
           path: playwright-report
 
   # test:

@@ -1,5 +1,5 @@
 // 公開の猫の一覧（list-user-pets.ts）と自分の猫の一覧（list-my-pets.ts）で共通の、猫の読み方と変換
-import type { Prisma } from "../../generated/prisma/client";
+import type { Prisma } from "#prisma/client";
 import type { MyPetData, PetData } from "./types";
 
 /** だれに見せてもよい項目だけを読む select。猫種は ID と名前だけ */

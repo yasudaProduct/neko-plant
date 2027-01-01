@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { getPost, getPostsByPlant } from "@/actions/post-action";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import JsonLd from "@/components/JsonLd";
@@ -22,13 +23,17 @@ import CoexistBadge from "@/components/np/CoexistBadge";
 import PostTile from "@/components/np/PostTile";
 import DeletePostButton from "@/components/np/DeletePostButton";
 
+// generateMetadata とページ本体の両方で使う。1回の表示の中では1回だけ読む
+// （React の cache。doc/02-development/coding-guidelines.md#ページでのデータの読み取り）
+const loadPost = cache(getPost);
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const post = await getPost(Number(id));
+  const post = await loadPost(Number(id));
 
   if (!post) {
     return { title: "投稿が見つかりません", robots: { index: false } };
@@ -64,7 +69,7 @@ export default async function PostDetailPage({
     return notFound();
   }
 
-  const post = await getPost(postId);
+  const post = await loadPost(postId);
 
   if (!post) {
     return notFound();

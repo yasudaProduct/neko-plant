@@ -1,6 +1,6 @@
 // 植物の追加（add-plant.ts）と編集（update-plant.ts）で共通の、名前の確かめ方
 import { z } from "zod";
-import { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "#prisma/client";
 import type { Db } from "../db";
 import { ErrorCode, fail, type CoreError } from "../result";
 import { MAX_PLANT_NAME_LENGTH } from "./limits";

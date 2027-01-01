@@ -101,25 +101,65 @@ DB への接続をドライバ（`@prisma/adapter-pg` = node-postgres）に任�
 
 ### `schema.prisma` の generator / datasource
 
-モデル定義は `db pull` の生成物ですが、先頭の `generator` / `datasource` ブロックは `db pull` が中身を保つので、
-**この2つだけは手で管理します**。
+モデル定義は `db pull` の生成物ですが、先頭の `generator`（2つ）と `datasource` のブロックは `db pull` が中身を保つので、
+**ここだけは手で管理します**。
+
+generator は2つあり、`output` と `runtime` だけが違います。
+
+| generator | `runtime` | 出力先 | 使う場所 |
+| --- | --- | --- | --- |
+| `client` | 書かない（Node.js） | `src/generated/prisma` | Vercel、`next dev`、Vitest、E2E（シードと Playwright） |
+| `workers` | `cloudflare` | `src/generated/prisma-workers` | Cloudflare Workers 向けのビルドだけ（[Workers 向けのビルド](#workers-向けのビルド)） |
 
 | 設定 | 理由 |
 | --- | --- |
 | `provider = "prisma-client"` | Prisma 7 の generator（旧来の `prisma-client-js` は使わない） |
-| `output = "../src/generated/prisma"` | この generator は出力先の指定が必須 |
-| `moduleFormat = "cjs"` | 既定の ESM で出すと `import.meta` を含み、Playwright が `e2e/plant-page.test.ts`（`src/lib/prisma.ts` を読み込む）を読めない |
+| `output` | この generator は出力先の指定が必須 |
+| `moduleFormat = "cjs"` | 既定の ESM で出すと `import.meta` を含み、Playwright が `e2e/plant-page.test.ts`（`src/lib/prisma.ts` を読み込む）を読めない。`workers` も揃える |
+| `runtime = "cloudflare"`（`workers` だけ） | Workers で動く生成物になる。Wasm を `.wasm?module` で読み込むので、tsx・Playwright・webpack では読み込めない（[移行計画の P9](../05-backlog/cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)） |
 | datasource に `url` を書かない | Prisma 7 では接続先を `prisma.config.ts` に書く |
 | `schemas = ["auth", "public"]` | `auth.users` を参照するため。複数スキーマは Prisma 7 で正式機能になり、`previewFeatures` は不要 |
 
-**`db pull` はこの2つのブロックの中のコメントを消します。** 説明は `schema.prisma` に書かず、ここに書きます。
+**`db pull` はこれらのブロックの中のコメントを消します。** 説明は `schema.prisma` に書かず、ここに書きます。
+`db pull` は generator を2つとも残します（2026-12-22 に確かめた）。
 
 ### 生成されるクライアント
 
-- `prisma generate` の出力は `src/generated/prisma`。**コミットしない**（`.gitignore` 済み）。
-  `npm install` の `postinstall` と、Vercel の `vercel-build` で毎回作り直す
-- 型と `Prisma` 名前空間は **`@/generated/prisma/client` から import する**（`@prisma/client` からではない）
+- `prisma generate` は、2つの generator の生成物（`src/generated/prisma` と `src/generated/prisma-workers`）を両方作る。
+  どちらも**コミットしない**（`.gitignore` 済み）。`npm install` の `postinstall` と、Vercel の `vercel-build` で毎回作り直す
+- **生成物は `#prisma/client`（型・`Prisma` 名前空間・`PrismaClient`）と `#prisma/enums`（enum だけ）から import する。**
+  `package.json` の `imports` に書いた名前で、`src/generated/prisma` のファイルを指す。core の中も同じ。
+  `@prisma/client`・`@/generated/...`・相対パスでは読まない（ESLint のエラーになる）
+  - 理由: Workers 向けのビルドでは、この2つの名前だけを Workers 用の生成物に差し替える。パスで読むと差し替わらず、
+    Node.js 用の生成物（Wasm を base64 にした約 4.6 MB の JS を読み込む）も Worker に入る
+  - TypeScript・Vitest・tsx（E2E のシード）・Playwright・Next.js は `package.json` の `imports` をそのまま解決するので、別名の設定は要らない
 - ESLint と Vitest のカバレッジの対象からは外している
+
+### Workers 向けのビルド
+
+環境変数 `NEKO_BUILD_TARGET=workers` を渡してビルドすると、`next.config.ts` が次の2つを足します。
+渡さないビルド（Vercel・`next dev`・CI）は、この設定が無いときと同じです。
+
+- `turbopack.resolveAlias` で、`#prisma/client` と `#prisma/enums` を `src/generated/prisma-workers` に向ける
+- `outputFileTracingExcludes` で、node_modules の Wasm と `@vercel/og` をファイルの追跡から外す。Next.js 16.3 から、
+  Wasm を読み込む生成物（Workers 用）を使うと追跡が node_modules 全体を取り込み、OpenNext がその中の Wasm と `@vercel/og` を Worker に入れるため
+  （[移行計画の P9](../05-backlog/cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)）。
+  サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す
+
+この環境変数は、`open-next.config.ts` の `buildCommand`（`NEKO_BUILD_TARGET=workers npm run build`）で渡しています。
+OpenNext のビルド（`npm run preview` と、Workers Builds の `npx @opennextjs/cloudflare build`）は、Next.js のビルドにこのコマンドを使うので、
+スクリプトの側で渡す必要はありません。**`buildCommand` を消すと、Worker の上で最初のクエリが失敗します**（Node.js 用の生成物が入るため）。
+Next.js のビルドだけを確かめるときは、手で渡します。
+
+```bash
+NEKO_BUILD_TARGET=workers npx next build
+```
+
+サーバーのバンドルが読む Prisma のランタイムが `@prisma/client-<ハッシュ>/runtime/wasm-compiler-edge` だけになり、
+Node.js 用の `runtime/client` と `runtime/query_compiler_fast_bg.postgresql.wasm-base64.js` を読まなければ差し替わっています。
+このビルドで出る `The file pattern ... matches ... files` の警告は、上の追跡の不具合によるもので、想定どおりです。
+OpenNext でビルドしたあとは、`npx wrangler deploy --dry-run --outdir <出力先>` で Worker を束ねると、
+大きさ（`Total Upload`）と、Worker が読む Prisma のランタイム（ソースマップに `wasm-compiler-edge` だけが出る）を確かめられます。
 
 ### CLI の設定（`prisma.config.ts`）
 
@@ -147,6 +187,46 @@ Prisma 7 は node-postgres に任せるため、解釈と既定値が変わり�
 - 証明書まで検証するには `sslmode=verify-full` と Supabase の CA 証明書が要ります。今は入れていません
 - Docker のサービス名（`compose.yml` で使う `supabase_network_neko-plant` 内のホスト名など）でローカルの DB に繋ぐときは、
   ローカルと判定できないので `DATABASE_URL` に `sslmode=disable` を付けてください
+
+### Cloudflare Workers での接続
+
+`getPrisma()` は、動いている場所で接続の作り方を変えます。DB への接続は、必ず `getPrisma()` を通します
+（[core.md](../03-architecture/core.md)）。
+
+| 動いている場所 | 接続先 | クライアント |
+| --- | --- | --- |
+| Node.js（Vercel・`next dev`・ビルド時の sitemap の事前生成・Vitest・tsx・Playwright） | `DATABASE_URL`（`pgPoolOptions` を通す） | プロセスで1つだけ作って使い回す |
+| Cloudflare Workers（`navigator.userAgent` が `Cloudflare-Workers`） | Hyperdrive（バインディング `HYPERDRIVE`） | **リクエストごとに作る** |
+
+- **Workers ではリクエストごとに作ります。** Workers は、あるリクエストで開いた接続を別のリクエストで使えません
+  （使うとエラーになる）。キーは OpenNext の `getCloudflareContext()` が返す `ctx`（Workers の ExecutionContext）で、
+  1つのリクエストの中では middleware・RSC・Server Action をまたいで同じオブジェクトです（移行計画の Phase 0 で確かめた）。
+  Hyperdrive が DB への接続を保っているので、クライアントを作り直しても DB への接続は増えません
+- **Workers でリクエストの外（モジュールの読み込み時など）から呼ぶと、エラーになります。** Node.js 用のシングルトンに逃がすと、
+  接続をリクエストをまたいで使い回して壊れるため、`getCloudflareContext()` のエラーをそのまま投げます。
+  DB を読む処理は、リクエストの中（ページ・Server Action・Route Handler の中）で `getPrisma()` を呼んでください
+- Hyperdrive の接続文字列は、`pgPoolOptions` を通さずにそのまま渡します。`pgPoolOptions` は Supavisor に直接つなぐときの TLS を
+  Prisma 6 に揃えるためのものです。DB との間の TLS は Hyperdrive が張ります
+- node-postgres のプールの設定は、`max: 5`（1つのリクエストで同時に開く接続の上限。Worker が同時に開けるソケットは 6 本まで）と、
+  `connectionTimeoutMillis: 5000`（Node.js の経路と同じ）。接続はリクエストの中では使い回します。OpenNext のドキュメントの例は、
+  接続をリクエストをまたいで使い回さないために `maxUses: 1`（接続を1回で捨てる）を付けています。ここではプールそのものをリクエストごとに作るので付けません
+- `omit`（auth.users の秘匿列の既定除外）とログの設定は、2つの経路で同じです
+
+Hyperdrive の設定（Cloudflare のダッシュボードで作成。ID は `wrangler.jsonc`）:
+
+| 項目 | 値 | 理由 |
+| --- | --- | --- |
+| 接続先 | Supabase の**直接接続**（`db.<プロジェクト>.supabase.co:5432`、ユーザー `postgres`） | Hyperdrive 自身が接続をまとめるので、Supavisor（6543）を挟まない。直接接続のホストは IPv6 だけだが、Hyperdrive は繋がる（作成時の接続確認が通った） |
+| クエリのキャッシュ | 無効 | 投稿・いいねの直後に古い結果を返さないため |
+| 最大接続数 | 10 | Supabase の Free（Nano）の直接接続の上限は 60。Vercel の経路（Supavisor）と移行期間中は併用する |
+
+Hyperdrive は DB への接続を DB の近くで保ちますが、**問い合わせのたびの往復は、Worker の動いている場所と DB の距離で決まります**。
+このため Worker は、DB に一番近い拠点で動かしています（[deployment.md の「Worker を動かす場所」](./deployment.md#worker-を動かす場所)）。
+
+手元では、`wrangler.jsonc` の `localConnectionString` でローカルの Supabase（`127.0.0.1:54322`）に繋ぎます（`npm run preview`）。
+
+**DB のパスワードを変えるときは、Hyperdrive の設定も更新します。** Hyperdrive は作成時の接続文字列（パスワードを含む）を持っているので、
+Vercel の `DATABASE_URL` / `DIRECT_URL` と GitHub の `SUPABASE_DB_PASSWORD` だけを変えると、Workers から繋がらなくなります。
 
 ### Prisma を更新するとき
 
@@ -204,7 +284,8 @@ supabase migration repair --status reverted <タイムスタンプ>  # 未適用
 | マスタデータを `seeds/` に置いたのに本番に入っていない | `seeds/*.sql` は**ローカルの `db reset` 専用**でリモートに届かない（`supabase db push` はマイグレーションのみ）。参照整合が必要なマスタはマイグレーションへ移す |
 | 式インデックスが `schema.prisma` に出てこない | 正常。Prisma は式インデックスを表現できず doc コメントだけが付く。`prisma migrate` を使うと消えるので使わない |
 | `npx prisma db pull` が接続先が無いと言って失敗する | Prisma 7 の CLI は `.env` を読まない。`npm run db:pull` を使う |
-| `@/generated/prisma/client` が見つからない | 生成物はコミットしていない。`npm install`（postinstall）か `npx prisma generate` で作る |
+| `#prisma/client` が見つからない | 生成物はコミットしていない。`npm install`（postinstall）か `npx prisma generate` で作る |
+| ESLint が `generated/prisma` の import をエラーにする | 生成物は `#prisma/client`（enum だけなら `#prisma/enums`）から import する。理由は [生成されるクライアント](#生成されるクライアント) |
 | `db pull` の後、`schema.prisma` の generator / datasource に書いたコメントが消える | 仕様。説明は [Prisma の構成](#prisma-の構成) に書く |
 
 ## マスタデータの置き場

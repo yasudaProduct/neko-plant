@@ -15,7 +15,7 @@
 | API の置き場 | **web とは別の Worker**（`apps/api`）。web の Route Handler には置かない |
 | 業務ロジック | **`packages/core`** に置き、web（Server Actions）と API で共有する。どちらも core を呼ぶだけの薄い層にする |
 | フレームワーク | **未定**。web の Cloudflare 移行が終わってから決める。Workers で動くことが前提条件（[§7](#7-フレームワークの選定)） |
-| DB / Auth / Storage | Supabase のまま。DB には Hyperdrive 経由で接続する |
+| DB / Auth / Storage | Supabase のまま。DB には Hyperdrive 経由で接続する。API の Worker も web と同じく、DB に一番近い拠点で動かす（`placement`。[deployment.md](../04-operations/deployment.md#worker-を動かす場所)） |
 | 認証 | Supabase Auth のアクセストークン（JWT）を、API が **JWKS で検証**する。そのために JWT 署名鍵へ移行する（[§5](#5-認証)） |
 | 画像 | 今の「Storage へ直接アップロード → パスだけ渡して再検証」をアプリでも使う（[§4](#4-画像)） |
 
@@ -63,7 +63,9 @@ neko-plant/
 - `prisma/schema.prisma` と Prisma の生成物の置き場（`packages/core` か、別の `packages/db` か）はこのときに決める。core が db の型に依存するので、core 側が第一候補。
   生成物は、移行計画の Phase 0 で決めた分け方に合わせる（[P9](./cloudflare-migration-plan.md#prisma-の生成物について2026-12-11-に確認)。
   生成物は動く環境に合わせる。web は Workers 用のビルドのときだけ Workers 用の生成物に差し替え、開発とテストは Node.js 用を使う。
-  API の Worker は Workers 用の生成物だけを使う）
+  API の Worker は Workers 用の生成物だけを使う）。
+  生成物は `package.json` の `imports` の `#prisma/client` と `#prisma/enums` から読む形にした（2026-12-22。移行計画の 2-3）。
+  `imports` の名前は、それを書いた `package.json` のパッケージの中でしか使えないので、生成物を移すときは移した先のパッケージに書く
 - CI（`pull_request.yml` / `playwright.yml`）のパス、Workers Builds のルートディレクトリ、`package-lock.json` の位置が変わる。
   `supabase-deploy.yml` は `supabase/` がルートに残るので変わらない
 - アプリ（Expo）から core のスキーマや定数を使う場合に備えて、**Prisma を読み込まない入口**（例: `@neko-plant/core/schemas`）を分ける。

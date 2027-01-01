@@ -78,7 +78,9 @@ Vercel の 4.5MB 上限を下回る必要があります。
 ## 表示（next/image）
 
 表示は `next/image` で行い、Next.js の画像最適化を通します（Vercel では Vercel の Image Optimization が使われる）。
-設定は `next.config.ts` の `images` です。
+移行中の Cloudflare Workers では、OpenNext が Cloudflare Images で変換し、変換の結果を Worker の入口で 4 時間キャッシュします
+（[deployment.md](../04-operations/deployment.md#写真のキャッシュ)）。
+設定は `next.config.ts` の `images` です。`formats` を変えたら、Workers のキャッシュの `IMAGE_FORMATS`（`src/lib/workers-image-cache.ts`）も合わせます。
 
 | 設定 | 値 | 理由 |
 | --- | --- | --- |

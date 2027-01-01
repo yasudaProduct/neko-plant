@@ -1,5 +1,5 @@
 // 公開のプロフィール（get-user-profile.ts）と自分のプロフィール（get-my-profile.ts）で共通の、ユーザーの読み方と変換
-import type { Prisma } from "../../generated/prisma/client";
+import type { Prisma } from "#prisma/client";
 import type { UserProfileData } from "./types";
 
 /** プロフィールを読むときの select。auth_id は本人かの判定にだけ使い、戻り値には含めない */

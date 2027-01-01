@@ -73,6 +73,33 @@ core のルール（Next.js を import しない、環境変数を読まない�
 - core は画像を Storage の中のパスで返します。公開 URL にするのは Server Action です（例: `post-action.ts` の `toPost()`）
 - core の関数と Server Action の名前が同じになるときは、core の方を `〜Core` の別名で import します（例: `getPost as getPostCore`）
 
+## ページでのデータの読み取り
+
+`generateMetadata`（タイトルや OGP）とページ本体は、Next.js が別々に呼びます。両方で同じ関数を呼ぶと、DB を2回読みます
+（Next.js がまとめるのは `fetch` だけで、Prisma の問い合わせはまとめません）。
+同じものを読むときは、ページのファイルで React の `cache` で包んだ関数を作り、両方からそれを呼びます。
+
+```tsx
+import { cache } from "react";
+import { getPost } from "@/actions/post-action";
+
+// generateMetadata とページ本体の両方で使う。1回の表示の中では1回だけ読む
+const loadPost = cache(getPost);
+
+// generateMetadata の中でも、ページ本体の中でも
+const post = await loadPost(postId);
+```
+
+- 結果を使い回すのは1回の表示（React の描画）の中だけです。別のリクエストや別のユーザーには持ち越さないので、
+  見る人で変わる値（いいね済みか、自分の投稿か）が混ざることはありません
+- 引数は `Object.is` で比べます。数値や文字列を渡します（オブジェクトを渡すと、毎回別の呼び出しとして読みます）
+- 1回目が失敗すると、同じ表示の中ではもう一方も同じ失敗になります（読み直しません）
+- `cache` を使うのはページのファイル（Server Components）だけにします。Server Actions と Route Handlers は描画の外で動くので効きません。
+  core は React に依存させません。テスト（Vitest）は入っている React 18 で動き、`cache` がありません
+- 入っている React は 18.3.1 で、型に `cache` がありません。`src/types/react-cache.d.ts` で `cache` の型だけを足しています
+  （ページは Next.js に入っている React 19 で動くので、実行するときには `cache` があります）。React 19 に上げたら、このファイルを消します
+- 今は `/posts/[id]`・`/plants/[id]`・`/[aliasId]`・`/news/[id]` で使っています
+
 ## 定数
 
 マジックナンバーは `src/lib/const.ts` に定義します（枚数上限、文字数上限、画像サイズなど）。
@@ -123,8 +150,9 @@ AI 判定の回数の上限の既定値は `src/core/plant-identification/limits
 - `prisma/schema.prisma` は `prisma db pull` で生成される成果物。**手で編集しない**
   （例外は先頭の `generator` / `datasource` ブロックだけ）
 - `prisma db push` / `prisma migrate` は**使わない**
-- Prisma の型と `Prisma` 名前空間は `@/generated/prisma/client` から import する（`@prisma/client` からではない）。
-  `src/core/` の中だけは、`../generated/prisma/client` のように相対パスで import する（[core.md](../03-architecture/core.md#ファイルの置き方)）
+- Prisma の型・`Prisma` 名前空間・`PrismaClient` は `#prisma/client`（enum だけなら `#prisma/enums`）から import する。`src/core/` の中も同じ。
+  `@prisma/client`・`@/generated/...`・相対パスでは読まない（ESLint のエラーになる。Workers 向けのビルドでこの名前だけを差し替えるため。
+  [database.md](../04-operations/database.md#生成されるクライアント)）
 - Prisma の3パッケージ（`prisma` / `@prisma/client` / `@prisma/adapter-pg`）は `^` を付けずに同じ版に固定する
 - 新規テーブルには原則 RLS を設定し、`supabase/tests/01_rls_structure.sql` も更新する
 

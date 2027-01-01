@@ -1,4 +1,4 @@
-import { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "#prisma/client";
 import type { Db } from "../db";
 import { clampPage, clampPageSize, clampSearchQuery, DEFAULT_PAGE_SIZE, MAX_PLANT_PAGE_SIZE } from "../pagination";
 import { findPlants } from "./plant-data";

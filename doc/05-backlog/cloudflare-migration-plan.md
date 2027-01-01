@@ -92,12 +92,12 @@ Workers への移行（Phase 2〜4）が 2027-01-31 より前に終わる見込�
 | D2 | `prisma/schema.prisma` の generator | 1-1 で Prisma 7 の `prisma-client` に変更済み。`runtime` は既定の `nodejs` | **今の生成物は Workers で動かない**（クエリコンパイラの Wasm を実行時にコンパイルするため）。**Workers 用のビルドのときだけ、Workers 用の生成物（`runtime = "cloudflare"`）に差し替える**と決めた。Vercel・開発・テストは今の Node.js 用の生成物のまま（[P9](#prisma-の生成物について2026-12-11-に確認)。2026-12-13 に案B から変更） | Phase 2（2-3） |
 | D3 | `next/image`（15ファイル） | Vercel の画像最適化。`formats: avif/webp`、Supabase Storage を `remotePatterns` で許可 | Cloudflare Images の `IMAGES` バインディングに置き換える（コード変更なし、設定のみ）。**バインディングの応答は自動ではキャッシュされない**ので、同じ画像を毎回変換しないようにキャッシュの仕方を決める（P2・P8） | Phase 2 |
 | D4 | キャッシュ | `unstable_cache`（Notion のお知らせ、1時間）、`sitemap.ts` の `revalidate = 3600`、`revalidatePath` 14箇所 | OpenNext のキャッシュ（R2 / D1 / キュー）を設定しないと、再検証が効かないか古いまま残る | Phase 2 |
-| D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。Workers で通知が届くかは V12 で確かめる | Phase 3 |
+| D5 | `src/lib/report-error.ts` | 1-3 で通知を `after()` に載せ替え済み（`after()` が使えないときはその場で送る） | Workers はレスポンス後に `waitUntil` へ渡していない処理を打ち切ることがある。OpenNext は Workers の `waitUntil` を Next.js に渡すので、`after()` のまま動く見込み。**V12 で確かめた**（cf. の Worker からの通知が届いた。[機能の確認の結果](#機能の確認の結果)） | 済み |
 | D6 | `src/lib/notion.ts` | 1-4 で通信を標準の fetch に変更済み（`@notionhq/client` 2.3.0。fetch は関数で包んで渡す。[1-4](#1-4-notion-クライアントに標準の-fetch-を渡すd6)） | 通信には `node-fetch` を使わなくなったが、Notion クライアントが読み込み時に `require` する。**PoC で問題ないことを確かめた**（Worker の上で、読み込みも、包んだ fetch での送信も動いた） | 済み |
-| D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。Phase 3 で nonce 付き CSP の動作を確認する | Phase 3 |
+| D7 | `src/lib/supabase/middleware.ts` | `Buffer` と `crypto.randomUUID()` で CSP nonce を生成 | `nodejs_compat` で動く想定。**Phase 3 で確かめた**（すべての script タグに CSP と同じ nonce が付き、ブラウザでもアプリが原因の CSP 違反は出なかった。[機能の確認の結果](#機能の確認の結果)） | 済み |
 | D8 | `next.config.ts` の `headers()` | HSTS などのセキュリティヘッダを全パスに付与 | **Workers の静的アセット（`/_next/static/*` や `public/`）は Worker を通らずに配信される**ため `headers()` が効かない。`public/_headers` で同じヘッダを付ける | Phase 2 |
 | D9 | ビルド | `npm run vercel-build`（`prisma generate && next build`）。ビルドは webpack | `opennextjs-cloudflare build`。`postinstall` の `prisma generate` はそのまま使える。Workers 用の生成物は **Turbopack でないとビルドできない**（D2）。Next.js 16 では Turbopack が既定のビルドになるので、16 に上げれば Vercel のビルドも同じ Turbopack になる | Phase 1（1-5）・2 |
-| D10 | デプロイ | Vercel の Git 連携（main → 本番、その他 → プレビュー） | Workers Builds（Cloudflare の Git 連携）か GitHub Actions に置き換える | Phase 2 |
+| D10 | デプロイ | Vercel の Git 連携（main → 本番、その他 → プレビュー） | Workers Builds（Cloudflare の Git 連携）に置き換える。2026-12-27 に繋いだ（[2-4](#2-4-デプロイ経路)） | Phase 2 |
 | D11 | 環境変数 | Vercel のプロジェクト設定 | ビルド時の変数と実行時のシークレットに分けて登録する（[§5](#5-環境変数の置き場)） | Phase 2 |
 | D12 | ログ | Vercel のログ（`reportError` の構造化 JSON） | Workers Logs（`observability.enabled`）と `wrangler tail` | Phase 2 |
 | D13 | ドメイン | `neko-and-plant.com` は**既に Cloudflare のプロキシを通って** Vercel に届いている（2026-12-12 に本番のレスポンスヘッダーで確認。P4） | Workers のカスタムドメインに付け替える。今の DNS とプロキシの設定は P4 で確かめる | Phase 2・4 |
@@ -143,6 +143,9 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 **Notion のお知らせと sitemap に限られます**。Durable Objects を使うキューや、シャーディングしたタグキャッシュは、
 アクセスが増えてから検討すれば十分です。
 
+Worker は、アクセスを受けた拠点ではなく、Supabase の DB（東京）に一番近い拠点で動かします（`wrangler.jsonc` の `placement`。
+Phase 3 の[速度と制限の確認](#速度と制限の確認)で決めた）。
+
 ## 4. フェーズ別の作業
 
 ### Phase 0: 事前確認と PoC（0.5〜1日）
@@ -150,7 +153,7 @@ GA4、`supabase-deploy.yml`（DB の反映経路）、pgTAP。Vercel Analytics �
 > **結果: 2026-12-12 に PoC を行い、Go の条件をすべて満たしたので移行を進めます。** 結果は「[Phase 0 の結果](#phase-0-の結果2026-12-12)」に、
 > Prisma の生成物の分け方（P9）は「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」にまとめています。
 > P9 は、翌日（2026-12-13）の Next.js 16 の調査で当初の案B が成り立たないと分かり、差し替え案に変えました。
-> P3・P4・P5 は、ダッシュボードで確かめる項目が残っています。
+> P4・P5 は、2026-12-26 にダッシュボードで確かめました（下の表）。P3 のプランと月額は、まだ確かめていません。
 
 本番には何も変更を加えません。結果次第で、移行するかどうかをここで判断します。
 
@@ -198,9 +201,9 @@ PoC は、Next.js 15.5.29（[#137](https://github.com/yasudaProduct/neko-plant/p
 | P1 | **Workers Paid が必要**。無料プランは CPU 時間が1リクエスト 10 ms までで、SSR は収まらない。Worker のサイズの上限は、2026-09 に圧縮後の上限（無料 3 MB / 有料 10 MB）が無くなり、**非圧縮の 64 MiB だけ**になった。グローバルスコープの実行（起動）は **1 秒以内**、メモリは 128 MB、CPU 時間は有料プランで既定 30 秒（最大 5 分）。応答ヘッダーを待っている外向きの接続は**同時に 6 本まで**（DB へのソケットも、接続を確立している間は数える）。リクエストボディの上限は Workers ではなくゾーンのプランで決まり、Free / Pro で 100 MB |
 | P2 | Workers Paid は月 $5 で、1,000 万リクエストと CPU 時間 3,000 万ミリ秒を含む。静的アセットへのリクエストは無料。Images は**ユニークな変換が月 5,000 件まで無料**で、超えると 1,000 件ごとに $0.50（Images Paid）。元画像と変換パラメータの組み合わせを月に1回と数え、`format` と `quality` の違いは数えない。無料のまま 5,000 件を超えると、新しい変換はエラー（9422）になる。Hyperdrive は無料プランでも使え（1日 10 万クエリまで）、有料プランではクエリ数の上限も追加料金もない |
 | P3 | **Vercel の Function は既に東京（`hnd1`）で動いている**（本番の `x-vercel-id` ヘッダーで確認）。上の表の「`iad1` のままなら移行で速くなる」は当てはまらない。プランと月額はダッシュボードで確かめる |
-| P4 | **`neko-and-plant.com` は既に Cloudflare のプロキシを通っている**（`cf-ray` ヘッダーがあり、名前が Cloudflare のアドレスに解決される）。ネームサーバー、レコードの一覧、SSL/TLS の設定はダッシュボードで確かめ、その結果で [Phase 2-1](#2-1-アカウントと-dns) の手順を書き直す |
-| P5 | 未確認（ダッシュボードで確かめる）。Cloudflare の Supabase 向けの手順は、プールを通さない **Direct connection** の接続文字列を勧めている。Direct connection は IPv6 だけなので、IPv4 アドオンの有無と、Hyperdrive から繋がるかを確かめる |
-| P6 | 下の表。この調査環境は米国にあり（Cloudflare の `ORD`、Vercel のエッジは `cle1`）、東京の Function まで往復しているので、**日本からの値ではない**。日本からの基準値は Phase 3 の前に取り直す |
+| P4 | **`neko-and-plant.com` は既に Cloudflare のプロキシを通っている**（`cf-ray` ヘッダーがあり、名前が Cloudflare のアドレスに解決される）。2026-12-26 にダッシュボードで確かめた: ゾーンは Cloudflare で有効（ネームサーバーは移してある）。ルートの A レコード（Vercel の `76.76.21.21`）はプロキシを通している。ほかのレコードは Email Routing のもの（MX・SPF と、DKIM の TXT `cf2024-1._domainkey`）と Google の所有権確認の TXT だけで、`www` と `cf` は無い。SSL/TLS は Full (strict)（自動モード）、Always Use HTTPS は無効。Rocket Loader は無効、Email Obfuscation と Web Analytics の自動挿入は有効で、Web Analytics が差し込むスクリプトには CSP と同じ nonce が付いていた。[Phase 2-1](#2-1-アカウントと-dns) と [Phase 4](#phase-4-本番の切替05日--監視) の事前の項目を書き直した |
+| P5 | 2026-12-26 にダッシュボードで確かめた: リージョンは `ap-northeast-1`（東京）、プランは Free、コンピュートは Nano（直接接続の上限 60、Supavisor のプール 15）、IPv4 アドオンなし、Network Restrictions なし。Cloudflare の Supabase 向けの手順が勧める **Direct connection**（IPv6 だけ）の接続文字列で Hyperdrive を作成でき、作成時の接続確認も通った（Hyperdrive は IPv6 の接続先に繋がる）。接続先は直接接続に決めた（[2-2](#2-2-リソースの作成)） |
+| P6 | 下の表。この調査環境は米国にあり（Cloudflare の `ORD`、Vercel のエッジは `cle1`）、東京の Function まで往復しているので、**日本からの値ではない**。日本からの値は、Phase 3 で本番と cf. を交互に測って取った（[速度と制限の確認](#速度と制限の確認)） |
 | P7 | 2026-12-06 に確認済み（7.10.1 で進める） |
 | P8 | **使える**。Cloudflare の外にある画像（Supabase Storage の公開 URL）も変換でき、料金は P2 と同じ数え方。ただし、変換元を絞る許可リストは `/cdn-cgi/image/` の URL にしか効かない。詳しくは [api-plan.md の §4](./api-plan.md#4-画像) |
 | P9 | **Workers 用のビルドのときだけ、Workers 用の生成物に差し替える**と決めた。この日はアプリ全体で Workers 用の生成物を使う案B に決めたが、翌日に Next.js 16 では成り立たないと分かって変えた。「[Prisma の生成物について](#prisma-の生成物について2026-12-11-に確認)」 |
@@ -328,7 +331,7 @@ Next.js 15 のセキュリティ修正は 2027-01-31 で終わり、移行の前
   どちらの案でも、**CI で OpenNext のビルドを workerd の上で動かして確かめる**べきなので、Phase 3 の「[CI への追加](#ci-への追加)」で入れます
 - 追跡の除外は Workers 用のビルドだけに限り、理由と元の不具合をコードのコメントに書く。Next.js に報告し、直ったら外す。
   サーバー側で Wasm のパッケージや OG 画像を使い始めるときは見直す（今は使っていないことを確かめた）
-- **Worker の大きさを CI で確かめる。** 今回は手で測って気づいたので、同じことが起きたら CI で止まるようにする（「CI への追加」）
+- **Worker の大きさを CI で確かめる。** 今回は手で測って気づいたので、同じことが起きたら CI で止まるようにする（「CI への追加」。2026-12-28 に 2-3 で入れた）
 
 差し替えは Workers 用のビルドにしか影響しないので、当初 Phase 1 に置いた「1-6. アプリの Prisma の生成物を Workers 用にする」は、
 Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel で先に確かめる意味もなくなりました。
@@ -342,13 +345,15 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 1-5（Next.js 16 への更新）は、Phase 0 の PoC と Next.js 16 の調査の結果で足したものです。Next.js 15 のセキュリティ修正が 2027-01-31 で終わるので、1-2 より先に行います。
 当初ここにあった 1-6（アプリの Prisma の生成物を Workers 用にする）は、Workers 用のビルドだけの変更になったので Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました（[P9](#prisma-の生成物について2026-12-11-に確認)）。
 
-> **進み具合**: 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
+> **進み具合: Phase 1 の変更はすべて本番に出しました（2026-12-22）。** 次は Phase 2（Cloudflare 側の環境構築）です。
+>
+> 1-1・1-3・1-4 は [#136](https://github.com/yasudaProduct/neko-plant/pull/136) で本番に出しました（2026-12-12）。
 > Next.js の 15.5.29 への更新は [#137](https://github.com/yasudaProduct/neko-plant/pull/137) で develop にマージし、[#139](https://github.com/yasudaProduct/neko-plant/pull/139) で本番に出しました（2026-12-14）。
 > 1-5（Next.js 16.5.2 への更新）は [#140](https://github.com/yasudaProduct/neko-plant/pull/140) で develop にマージし、[#141](https://github.com/yasudaProduct/neko-plant/pull/141) で本番に出しました（2026-12-18）。
 > 1-2 は、1-2a（`src/core/` の土台と猫種の一覧）を [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取りと共存実績の集計）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 1-2b の2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
-> 1-2c からあとの進み具合は、[1-2](#1-2-srccore-を作りserver-actions-の中身を移すd1) の節に書いています。
+> 1-2c から 1-2e までの進み具合は、[1-2](#1-2-srccore-を作りserver-actions-の中身を移すd1) の節に書いています。
 
 #### 1-1. Prisma 7 + driver adapter へ更新（D2）
 
@@ -386,7 +391,7 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 
 #### 1-2. `src/core/` を作り、Server Actions の中身を移す（D1）
 
-> **進み具合: 1-2a〜1-2d を本番に出しました。**
+> **進み具合: 1-2a〜1-2e をすべて本番に出しました（2026-12-22 に完了）。**
 > 1-2a は [#143](https://github.com/yasudaProduct/neko-plant/pull/143) で develop にマージし、[#144](https://github.com/yasudaProduct/neko-plant/pull/144) で本番に出しました（2026-12-19）。
 > 1-2b の1つ目（投稿の読み取り）は [#145](https://github.com/yasudaProduct/neko-plant/pull/145) で develop にマージし、[#148](https://github.com/yasudaProduct/neko-plant/pull/148) で本番に出しました（2026-12-19）。
 > 2つ目（投稿の作成・削除・いいね）は [#147](https://github.com/yasudaProduct/neko-plant/pull/147) で develop にマージし、[#150](https://github.com/yasudaProduct/neko-plant/pull/150) で本番に出しました（2026-12-20）。
@@ -394,6 +399,9 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > 2つ目（AI 判定の回数の上限・判定の記録・既存の植物との突き合わせ）は [#154](https://github.com/yasudaProduct/neko-plant/pull/154) で develop にマージし、[#155](https://github.com/yasudaProduct/neko-plant/pull/155) で本番に出しました（2026-12-20）。
 > 1-2d の1つ目（ユーザーと猫の読み取り）は [#156](https://github.com/yasudaProduct/neko-plant/pull/156) で develop にマージし、[#157](https://github.com/yasudaProduct/neko-plant/pull/157) で本番に出しました（2026-12-20）。
 > 2つ目（プロフィールの更新・プロフィール画像の変更・猫の追加・編集・削除と、退会で消す画像の収集）は [#158](https://github.com/yasudaProduct/neko-plant/pull/158) で develop にマージし、[#159](https://github.com/yasudaProduct/neko-plant/pull/159) で本番に出しました（2026-12-20）。
+> 1-2e（管理画面と、sitemap・`/api/health` に残っていた Prisma の直接呼び出し）は [#160](https://github.com/yasudaProduct/neko-plant/pull/160) で develop にマージし、[#161](https://github.com/yasudaProduct/neko-plant/pull/161) で本番に出しました（2026-12-22）。
+> [#161](https://github.com/yasudaProduct/neko-plant/pull/161) には、develop の CI の `security` ジョブを落としていた `mysql2` の脆弱性（Prisma の CLI が使うもので、本番の実行時には載らない）を
+> `overrides` で直した [#162](https://github.com/yasudaProduct/neko-plant/pull/162) も入っています（[deployment.md](../04-operations/deployment.md#security-ジョブが落ちたとき)）。
 > 1-2a の本番では、`/api/health` が 200 を返すこと、投稿の検索（`/plants?tab=posts`）の猫種の選択肢が 49 件すべて名前の順に出て、
 > ID と名前だけを含むことを確かめました。ログインが要る猫の登録（`/settings/cats`）と投稿（`/posts/new`）の選択肢は、未ログインでは開けないので確かめていません。
 > 1-2b の1つ目の本番では、フィード（`/`）、投稿の検索（検索語と猫種）、植物ページ、投稿の詳細、プロフィールが 200 を返し、写真の公開 URL と共存実績の猫の数が出ることを確かめました。
@@ -411,6 +419,9 @@ Phase 2 の [2-3](#2-3-リポジトリへの追加) に移しました。Vercel 
 > マージから本番の反映までが短く、反映の前の本番を記録できなかったので、前後の比較はしていません。ログインが要る画面の確認の結果は、まだ記録していません。
 > 1-2d の2つ目の本番では、ログインなしで 41 項目を確かめました。1つ目と同じ項目にログイン画面（`/signin`）を足したもので、結果も1つ目と同じでした。
 > 2つ目で変わったのはログインが要る書き込み（プロフィール・猫・退会）なので、新しい動きそのものはログインなしでは確かめられません。ログインが要る確認の結果は、まだ記録していません。
+> 1-2e の本番では、ログインなしで 44 項目を確かめました。1-2d の2つ目の 41 項目に、`/api/health` の中身と、`/sitemap.xml` が XML を返して URL が並ぶことを足したものです。
+> 今回は反映の前の本番も同じ項目で記録して比べ、項目の結果、`/api/health` の中身、`/sitemap.xml` に並ぶ 34 件の URL とヘッダーが前後ですべて同じでした。
+> 管理画面（`/admin`・`/admin/users`）は、未ログインではログイン画面に移ります。管理画面の表示と権限の変更はログインが要るので、確認の結果はまだ記録していません。
 > どれも本番 Supabase への `supabase db push` は動いていません（マイグレーションを含まないため）。決まりと今の形は [core.md](../03-architecture/core.md) が正です。
 
 業務ロジックを `src/core/` に切り出し、Server Actions（`src/actions/*.ts`、`src/app/**/actions.ts`）を
@@ -515,20 +526,38 @@ Next.js を 16.5 系の 16.5.2（2026-12-15 のセキュリティリリース）
 
 ### Phase 2: Cloudflare 側の環境構築（1〜1.5日）
 
+> **2026-12-28 の時点**: 2-1・2-2・2-4 を済ませ（2026-12-27）、Workers Builds で develop を `cf.neko-and-plant.com`（Access の内側）に出しています。
+> 2-3 の3つ目（CI に Workers 用のビルドと Worker の大きさの確認を足す）は、2026-12-28 に PR を出しました。これで Phase 2 の作業は揃い、次は Phase 3 の検証です。
+
 #### 2-1. アカウントと DNS
 
-> **2026-12-12 の PoC で、`neko-and-plant.com` は既に Cloudflare のプロキシを通って Vercel に届いていると分かりました（P4）。**
-> 下の手順 1・2 は、ゾーンがまだ Cloudflare に無い前提で書いたものです。P4 でネームサーバー、レコードの一覧、SSL/TLS の設定を確かめてから書き直します。
+> **2026-12-26 に書き直しました。** `neko-and-plant.com` のゾーンは既に Cloudflare にあり、Vercel にはプロキシを通して届いています（P4）。
+> DNS を移す手順は要らなくなりました。当初は「ゾーンを追加してレコードを取り込み、Vercel 向けは DNS only にして、ネームサーバーを切替の1週間前までに変える」予定でした。
 
-1. Cloudflare アカウントを作り、Workers Paid を契約する（P1。無料プランでは SSR が CPU 時間の上限に収まらない）
-2. **DNS を先に Cloudflare に移す（向き先は Vercel のまま）**
-   - ゾーン `neko-and-plant.com` を追加し、既存のレコードをすべて取り込む（P4 で確認した MX / TXT を漏らさない）
-   - Vercel を向いているレコードは **DNS only（グレーの雲）** にする。Cloudflare のプロキシを通すと、Vercel の証明書の発行と更新を妨げる
-   - レジストラでネームサーバーを Cloudflare に変える。反映に時間がかかるので、本番の切替の**1週間前**までに済ませる
-3. 検証用のサブドメイン（例: `cf.neko-and-plant.com`）を用意し、**Cloudflare Access で自分だけが入れるようにする**。
+1. Workers Paid を契約する（P1。無料プランでは SSR が CPU 時間の上限に収まらない）。**2026-12-26 に契約した**
+2. DNS は今のままにする。Vercel を向いているルートの A レコードは、プロキシを通したまま（2026-12-12 の時点でこの形で動いている）。
+   `cf` のレコードは、Worker のカスタムドメイン（`wrangler.jsonc` の `routes`）を初めてデプロイしたときに Cloudflare が作る
+3. 検証用のサブドメイン `cf.neko-and-plant.com` を、**Cloudflare Access で自分だけが入れるようにする**。
    検索エンジンへの露出と、本番 DB を使う環境を第三者に触られることを防ぐ
+   - Zero Trust（Free）で、`cf.neko-and-plant.com` のホスト名を守る self-hosted のアプリを作り、許可するのは自分のアカウントだけにする。
+     **2026-12-27 に、最初のデプロイの前に設定した。** デプロイのあと、新しいプライベートウィンドウで開くと、サイトより先に Access のログイン画面が出ることを確かめた
+   - アカウントの Workers をまとめて Access で守る設定は使わない。OpenNext のデプロイがキャッシュの書き込みに使う補助の Worker
+     （`open-next-cache-populate`）まで止まるため。補助の Worker はアカウントの workers.dev のサブドメインの上で動くので、
+     サブドメインは登録しておく（[deployment.md](../04-operations/deployment.md#公開先)）
+   - `workers.dev` のアドレスとプレビュー URL は `wrangler.jsonc` で無効にした（2-3）。Access を通らずに入れる入口を作らないため
 
 #### 2-2. リソースの作成
+
+> **2026-12-26 に、ダッシュボードで3つとも作りました。** ID は `wrangler.jsonc` にあります。
+>
+> | リソース | 名前 | 設定 |
+> | --- | --- | --- |
+> | R2 | `neko-plant-opennext-cache` | ストレージクラスは Standard |
+> | D1 | `neko-plant-tag-cache` | テーブルは OpenNext のデプロイが作る（`CREATE TABLE IF NOT EXISTS revalidations`。手元の `preview` でも作られることを確かめた） |
+> | Hyperdrive | `neko-plant-db` | 接続先は Supabase の直接接続（`db.<プロジェクト>.supabase.co:5432`、ユーザー `postgres`）。クエリのキャッシュは無効。最大接続数は 10 |
+>
+> DB のパスワードは、Vercel の `DATABASE_URL` と同じもの（リセットしていない）。**DB のパスワードを変えるときは、Hyperdrive の設定も更新する**
+> （[database.md](../04-operations/database.md#cloudflare-workers-での接続)）。
 
 ```bash
 wrangler r2 bucket create neko-plant-opennext-cache
@@ -546,10 +575,62 @@ wrangler hyperdrive create neko-plant-db --connection-string="<P5 で決めた�
 Supabase の**直接接続**か、Supavisor の**セッションモード（5432）**に向けるのが候補です。
 Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）**を勧めています（2026-12-12 に確認）。直接接続は IPv6 だけなので、
 どちらにするかは P5 の結果（IPv4 アドオンの有無と、Hyperdrive から繋がるか）で決めます。
+→ **直接接続に決めました（2026-12-26）。** IPv4 アドオンは無いが、Hyperdrive は IPv6 の直接接続に繋がった（P5）。
 
 #### 2-3. リポジトリへの追加
 
-- `devDependencies` に `@opennextjs/cloudflare` と `wrangler` を追加する
+**3つの PR に分けます（2026-12-22 に決めた）。**
+
+1. Workers 用のビルドで Prisma の生成物を差し替える（下の「Workers 用のビルドで Prisma の生成物を差し替える」）。Cloudflare の準備がなくてもできるので最初に入れる
+2. OpenNext と Wrangler を入れ、`getPrisma()` に Workers の経路を足す（残りの項目）。2-2 のリソースの ID が揃ってから
+3. CI に Workers 用のビルドと Worker の大きさの確認を足す（Phase 3 の「[CI への追加](#ci-への追加)」の一部を前に出す）。**2026-12-28 に PR を出した**（下の「3つ目の PR」）
+
+> **2つ目の PR（2026-12-26）**: 下の案どおりに入れ、次の点を変えました。手元の確認の結果も下にまとめます。
+>
+> - `@opennextjs/cloudflare` は **dependencies** に置いた（`wrangler` は devDependencies）。`getPrisma()` が `getCloudflareContext` を読むので実行時に使う。
+>   OpenNext のドキュメントも dependencies。OpenNext の CLI が使う `terser` が修正前の版（5.46.0。moderate の GHSA-6jpm-p5cq-9q44）に固定されているので、
+>   `overrides` で 5.51.4 に上げた（[deployment.md](../04-operations/deployment.md#security-ジョブが落ちたとき)）。CLI は minify をしないので、terser は実際には動かない
+> - `wrangler.jsonc`: 下の案に、公開先（`routes` に `cf.neko-and-plant.com` のカスタムドメイン）、`workers_dev: false`・`preview_urls: false`、
+>   `keep_vars: true`（ダッシュボードで登録した変数をデプロイで消さない）を足した。`compatibility_date` は手元の workerd（wrangler 4.177.0）が対応する `2026-12-17`
+> - `open-next.config.ts`: `buildCommand` で `NEKO_BUILD_TARGET=workers npm run build` を渡す。`npx opennextjs-cloudflare build` をそのまま実行しても
+>   （Workers Builds の既定のビルドコマンドでも）Prisma の生成物が差し替わる
+> - スクリプトは `preview` と `cf-typegen` だけ。**`deploy` / `upload` は置かない。** OpenNext は `.env`・`.env.local` などの中身を Worker に埋め込むので、
+>   手元からデプロイすると `.env.local` の値が入る。デプロイは Workers Builds だけで行う（[deployment.md](../04-operations/deployment.md#cloudflare-workers移行中)）
+> - `cloudflare-env.d.ts` は `--include-runtime=false` で作り、手元の `.env` を読ませない（`CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false`）。
+>   既定のままだと、Workers の実行環境の型（680 KB）と、`.env.local` にある変数の名前（E2E 用のものまで）と `process.env` の型の上書きが入るため。
+>   バインディングの型は名前だけが効き、中身は `any` になる
+> - `getPrisma()`: 下の案の形で入れた。Workers かどうかは `navigator.userAgent`（`Cloudflare-Workers`）で決め、Workers でリクエストの外から呼ばれたら
+>   `getCloudflareContext()` のエラーをそのまま投げる。プールは `max: 5`（`maxUses: 1` は使わない。接続はリクエストの中では使い回す）。
+>   `initOpenNextCloudflareForDev()` は入れない（`next dev` と E2E は今までどおり Node.js の経路で動く）
+> - `.node-version` は 22.23.4（CI と同じ）
+>
+> **確認（2026-12-26）**:
+>
+> - Vercel 向けのビルド: ルート表と、33 個の `.nft.json` が追跡するファイル（重複を除いて 1,127 件）が変更前と同じ（違うのはチャンクの名前だけ）。警告も同じ
+> - Workers 向けのビルド: Worker は非圧縮 13.5 MiB / gzip 3.2 MiB（`wrangler deploy --dry-run`。PoC は 13.2 MiB）。Prisma のランタイムは `wasm-compiler-edge` だけ
+> - 手元の Workers（`npm run preview`。Hyperdrive の `localConnectionString` でローカルの Supabase に繋ぐ）: sitemap の全 URL（植物・投稿・プロフィール）、
+>   `/api/health`、`/robots.txt`、404 が正しく返る。ページには `next.config.ts` のヘッダと CSP が、`/_next/static/*` には `_headers` のヘッダと1年のキャッシュが付く。
+>   `next/image` は AVIF で返る（ローカルの Storage の画像も）
+> - E2E: 手元の Workers に向けて 61 件が通った（ログインの状態は `next dev` で作った。本番のビルドでは開発用のログイン `/signin/dev` が使えないため、
+>   それを使う1件は除いた）。投稿・いいね・管理画面を含む。D1 に `revalidatePath` の記録が残った。`next dev` に向けた E2E（64 件）とユニットテスト（624 件）も通った
+> - **分かったこと**: `next/image` の最適化の応答には、元の画像の `Cache-Control` に `immutable` があるときしか `Cache-Control` が付かない（OpenNext の作り）。
+>   Supabase Storage の画像には付かないので、同じ画像でも毎回変換が走る。Phase 3 で応答時間を測って、キャッシュの要否を決める（V8）
+
+> **3つ目の PR（2026-12-28）**: `pull_request.yml` に `workers-build` ジョブを足しました（[deployment.md](../04-operations/deployment.md#workers-build-ジョブが落ちたとき)）。
+> `lint` と `unit-tests` の後に、次の順で動きます。
+>
+> 1. バインディングの型の確認（`npm run cf-typegen -- --check`）。`wrangler.jsonc` を変えて `cloudflare-env.d.ts` を作り直し忘れたら落ちる。
+>    ビルドの出力（`.open-next/`）があると型が変わり必ず落ちるので、ビルドの前に置いた
+> 2. Workers 用のビルド（Workers Builds と同じ `npx @opennextjs/cloudflare build`）
+> 3. Worker の大きさの確認。`npx wrangler deploy --dry-run` の `Total Upload`（圧縮前）が **20 MiB** を超えたら落とし、値は実行結果のページ（Summary）に出す。
+>    Cloudflare の上限は圧縮前の 64 MiB だけ（P1）なので、20 MiB は P9 のような膨らみに上限より前に気づくための目安
+>
+> - 手元で確かめた結果: dry-run は Cloudflare のアカウントが無くても動き、2 秒で終わる。13,807 KiB（gzip 3,312 KiB）で、Workers Builds のビルドとほぼ同じ。
+>   上限を下げると落ちること、wrangler の出力に色が付いていても読めること、大きさの行が無いときと wrangler が失敗したときに落ちることも確かめた
+> - 起動時間は Cloudflare に送らないと測れないので入れていない（Workers Builds のデプロイのログに毎回出て、1 秒を超えるとデプロイが失敗する）
+> - 「CI への追加」の3つ目（workerd の上での E2E）は、Phase 3 で実行時間を見て決める
+
+- `dependencies` に `@opennextjs/cloudflare`、`devDependencies` に `wrangler` を追加する（当初の案は両方とも devDependencies）
 - `wrangler.jsonc`
 
   ```jsonc
@@ -592,19 +673,24 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 - `public/_headers`: `/_next/static/*` の `Cache-Control: public,max-age=31536000,immutable` に加えて、
   `next.config.ts` の `headers()` と同じセキュリティヘッダ（HSTS、`X-Content-Type-Options` など）を `/*` に付ける（D8）
-- **Workers 用のビルドで Prisma の生成物を差し替える**（D2。[P9](#prisma-の生成物について2026-12-11-に確認)。当初の 1-6）
-  - `schema.prisma` に Workers 用の generator（`runtime = "cloudflare"`、出力先は例えば `src/generated/prisma-workers`）を足し、`.gitignore` にも加える。
-    今の generator `client`（`nodejs`）はそのまま残す
-  - `next.config.ts` で、Workers 用のビルドのときだけ（ビルドコマンドで渡す環境変数で判定する）、`turbopack.resolveAlias` で
-    `@/generated/prisma/client` を Workers 用の生成物に向け、`outputFileTracingExcludes` で `node_modules/**/*.wasm` と
-    `node_modules/next/dist/compiled/@vercel/og/**` を追跡から外す。除外には、理由と元の不具合をコメントで書く
-  - `src/lib/prisma.ts` の import を `@/generated/prisma/client` に変える（相対パスには別名が効かない）。
-    tsx と Playwright から読む `scripts/e2e-seed.ts`・`e2e/plant-page.test.ts` がそのまま動くか（tsconfig の `paths` を解決できるか）を確かめ、
-    動かなければ、2つを Node.js 用の生成物を相対パスで読む小さなモジュールに移す
-  - `npm run db:pull` は、2つの生成物を両方作り直す
-  - **確認**: Vercel 向けのビルドの `.nft.json` が今と同じ大きさのままで、ビルドに `matches ... files` の警告が出ないこと。
-    Workers 向けのビルドで、Worker に Node.js 用の生成物が入っていないこと（大きさが PoC の 13.2 MiB 前後であること）
-  - [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成)を更新する
+- **Workers 用のビルドで Prisma の生成物を差し替える**（D2。[P9](#prisma-の生成物について2026-12-11-に確認)。当初の 1-6）。2026-12-22 に PR を出した
+  - `schema.prisma` に Workers 用の generator `workers`（`runtime = "cloudflare"`、出力先は `src/generated/prisma-workers`）を足し、`.gitignore` にも加えた。
+    今の generator `client`（Node.js 用）はそのまま残す。`prisma generate`（`npm install` の postinstall と `npm run db:pull`）は2つとも作り直す。
+    `db pull` は2つの generator をどちらも残す（ローカルの DB で確かめた）
+  - **生成物を読む入口を、`package.json` の `imports` の `#prisma/client` と `#prisma/enums` にまとめた。**
+    計画では `@/generated/prisma/client` を差し替える予定だったが、1-2 で作った core は生成物を相対パス（`../../generated/prisma/client`）で読んでいて、
+    相対パスには別名が効かない（7 ファイルが `Prisma.sql` などの値を読むので、Node.js 用の生成物が Worker に入る）。core では `@/` を使えない
+    （モノレポにしたあとに使えない）ので、どこからでも同じ名前で読める `imports` にした。core・`src/lib/prisma.ts`・テストの import をこの2つに変え、
+    パスで読む import は ESLint のエラーにした。TypeScript・Vitest・tsx（`scripts/e2e-seed.ts`）・Playwright（`e2e/*.test.ts`）・Next.js は、別名の設定なしで解決できた
+  - `next.config.ts` で、`NEKO_BUILD_TARGET=workers` のときだけ、`turbopack.resolveAlias` で2つの入口を Workers 用の生成物に向け、
+    `outputFileTracingExcludes` で `node_modules/**/*.wasm` と `node_modules/next/dist/compiled/@vercel/og/**` を追跡から外す。除外の理由と元の不具合はコメントに書いた。
+    この環境変数を渡すスクリプト（OpenNext のビルド）は、2つ目の PR で足す
+  - **確認（2026-12-22）**:
+    - Vercel 向けのビルド: ルート表と、33 個の `.nft.json` が追跡するファイル（計 6,992 件）が develop と同じ。`matches ... files` の警告も出ない
+    - Workers 向けのビルド（`NEKO_BUILD_TARGET=workers npx next build`）: サーバーのバンドルが読む Prisma のランタイムは `wasm-compiler-edge` だけで、
+      Node.js 用（`runtime/client` と base64 版の Wasm）を読まない。node_modules の Wasm と `@vercel/og` は追跡に入らない。
+      `matches 60516 files` の警告は出る（P9 の追跡の不具合で、想定どおり）。Worker の大きさ（PoC の 13.2 MiB 前後になるか）は、2つ目の PR で OpenNext を入れてから測る
+  - [database.md の「Prisma の構成」](../04-operations/database.md#prisma-の構成)を更新した
 - `src/lib/prisma.ts` の `getPrisma()`（Phase 1-2 で導入）に Workers 用の経路を足す（D1）
 
   ```ts
@@ -658,29 +744,82 @@ Cloudflare の Supabase 向けの手順は**直接接続（Direct connection）*
 
 #### 2-4. デプロイ経路
 
-**推奨: Workers Builds（Cloudflare の Git 連携）**。Vercel と同じく「main を本番、それ以外のブランチをプレビュー URL」にでき、
-GitHub に Cloudflare の API トークンを置かずに済みます。
+> **2026-12-27 に Workers Builds を繋ぎ、develop を `cf.neko-and-plant.com` に出しました。** 入れた値は下の表のとおりです。
+> ダッシュボードにしか無い設定は [deployment.md](../04-operations/deployment.md#デプロイworkers-builds) にまとめました。
+
+**Workers Builds（Cloudflare の Git 連携）を使います。** GitHub に Cloudflare の API トークンを置かずに済みます。
 
 | 設定 | 値 |
 | --- | --- |
-| 本番ブランチ | `main` |
-| ビルドコマンド | `npx opennextjs-cloudflare build` |
-| デプロイコマンド | `npx opennextjs-cloudflare deploy` |
-| 本番以外のブランチ | `npx opennextjs-cloudflare upload`（プレビュー URL を発行する） |
+| 本番ブランチ | **`develop`**（2026-12-27 に決めた。検証のあいだだけ）。develop へのマージで `cf.neko-and-plant.com` にデプロイされる。Phase 4 で `main` に戻す |
+| ビルドコマンド | `npx @opennextjs/cloudflare build` |
+| デプロイコマンド | `npx @opennextjs/cloudflare deploy` |
+| プレビューコマンド | `npx wrangler preview`（既定の値。作る画面で必須の欄なので入れたが、プレビューのビルドは無効なので動かない） |
+| 本番以外のブランチ | ビルドしない（2026-12-22 に決めた。ダッシュボードでプレビューのビルドを無効にし、`wrangler.jsonc` の `preview_urls: false` でプレビュー URL も無効にしてある） |
+| Worker 単位の Access（作る画面の「Cloudflare Access で保護」） | 無効（下の「Access」） |
+
+**本番ブランチを develop にした理由**: `main` にはまだ `wrangler.jsonc` と `open-next.config.ts` が無く、Workers 用のビルドができません。
+また、develop にマージしたものを本番（Vercel）に出す前に、`cf.neko-and-plant.com` で確かめられます。
+
+**コマンドは scope 付きの名前で書きます。** scope の無い `opennextjs-cloudflare` は、npm では `@opennextjs/cloudflare` の管理者とは別の人が名前を押さえているパッケージです
+（2026-12-27 に確認。中身は2ファイルだけで、コマンドを持たない）。リポジトリの依存が入っていれば手元の `@opennextjs/cloudflare` が使われますが、
+入っていないときに `npx` がそちらを取ってきて動かさないよう、OpenNext の手順どおり `npx @opennextjs/cloudflare` にしました。
+`package.json` のスクリプト（`npm run preview`）は依存のコマンドを直接使うので、`opennextjs-cloudflare` のままで問題ありません。
+なお、Cloudflare が設定ファイルを足す PR を自動で作るのは、デプロイコマンドが `npx wrangler deploy` のときだけで、今の設定では作られません。
 
 アプリのデプロイと DB の反映（`supabase-deploy.yml`）の順序を制御したくなったら、GitHub Actions で
 `supabase db push` → `opennextjs-cloudflare deploy` を `needs:` で繋ぐ方式に移します。今の「どちらが先でも壊れないように作る」
 という方針のままなら、Workers Builds で十分です。
 
-**プレビューの注意**: プレビュー URL のバージョンは本番と**同じバインディング**（R2・D1・Hyperdrive の先の本番 DB）を使います。
+**プレビューを使わない理由**: プレビュー URL のバージョンは本番と**同じバインディング**（R2・D1・Hyperdrive の先の本番 DB）を使い、
+Access を通らずに入れる入口にもなるためです。PR ごとの確認は、CI（Phase 3 の「[CI への追加](#ci-への追加)」）と手元の `npm run preview` で行います。
+
+**Access**: 作る画面の「Cloudflare Access で保護」は、Worker 単位の Access です。Worker のルート・カスタムドメイン・`workers.dev`・プレビューのすべてにかかります。
+`cf.neko-and-plant.com` は 2-1 のホスト名の Access で守っているので、無効にしました。有効にすると二重になるうえ、Phase 4 で外し忘れると、
+本番（`neko-and-plant.com`）にもログインが要るようになります。
+
+**変数の置き場**: `NEXT_PUBLIC_*` と、sitemap の事前生成に使う `DATABASE_URL`・`NOTION_*` は、Workers Builds のビルドの変数に置きます
+（`DATABASE_URL` と `NOTION_*` はシークレットにする）。実行時の変数とシークレットは Worker の設定に置きます（[5. 環境変数の置き場](#5-環境変数の置き場)）。
+
+**API トークン**: Workers Builds が作ったトークン（`neko-plant build token`）には、D1 と Hyperdrive の編集の権限が最初から入っていました
+（2026-12-27 に確認。デプロイで D1 のテーブルを作るのに要る）。Cloudflare のドキュメントにある一覧より広く、R2・KV・Queues・Workers AI・
+メールのルーティングなどの権限も入っています。このまま使い、絞るかどうかは Phase 5 までに決めます（[6. リスクと対策](#6-リスクと対策)）。
+
+**繋いだときの手順と結果（2026-12-27）**
+
+1. ダッシュボードで GitHub のリポジトリを選び、上の表の値で Worker `neko-plant` の Workers Builds を作った。**作る画面にはブランチの欄が無く**、
+   本番ブランチはリポジトリの既定のブランチ（`main`）になる。保存すると最初のビルドが `main` で始まるが、`main` には `open-next.config.ts` が無いので、
+   OpenNext は（CI の中では設定ファイルを作るかを聞かずに）エラーで止まり、何もデプロイされない（OpenNext 1.21.2 のコードで確認）
+2. Settings → Build → Branch control で、本番ブランチを `develop` に変えた
+3. develop の最初のビルドは、develop 向けの Deploy Hook を作って呼び、始めた。
+   ダッシュボードや Deploy Hook から始めたビルドは、GitHub のコミットにチェックを付けない（Actions と Vercel の結果だけが載る）
+4. develop（`32b49ab`）のビルドとデプロイは、約2分で成功した
+   - Node.js 22.23.4（`.node-version`）と npm 10.9.2。`npm clean-install` の `postinstall` で、2つの Prisma の生成物ができた
+   - Next.js のビルドで `/sitemap.xml` の事前生成も通った（ビルドの変数の `DATABASE_URL` で本番の DB を読んだ）
+   - OpenNext のデプロイが R2 にキャッシュを8件書き、D1 にテーブルを作った（補助の Worker が workers.dev のサブドメインで動いた）
+   - Worker は **13,806 KiB（gzip 3,312 KiB）**、起動時間は **166 ms**。バインディングは6つとも付き、公開先は `cf.neko-and-plant.com`（カスタムドメイン）だけだった
+   - 警告は既知のものだけだった（`middleware` の名前、React 18、Prisma の Wasm の追跡（P9）、ライブラリの中のコードへの esbuild の警告）。
+     `npm audit` の moderate 1件は、Tailwind がビルドのときだけ使う `postcss-selector-parser` で、本番の依存には無い
+5. デプロイの直後は `cf.neko-and-plant.com` を名前解決できず（デプロイの4分後に確認）、しばらくして繋がった。`cf` のレコードは最初のデプロイで作られるので、
+   初めてのときだけ反映を待つ。そのあと、Access のログイン画面が先に出ること、ログインのあとで `/api/health` が `{"status":"ok","database":"ok"}` を返すこと
+   （Hyperdrive から本番の DB に繋がる）を確かめた
+
+push で始まるビルドは、2026-12-28 にこの記録（[#167](https://github.com/yasudaProduct/neko-plant/pull/167)）を develop にマージしたときに確かめました。
+マージから十数秒でビルドが始まり、約2分で成功して、マージコミットに `Workers Builds: neko-plant` のチェックが付きました
+（Deploy Hook で始めたビルドと違い、結果を GitHub でも見られる）。
 
 ### Phase 3: 検証（1〜2日）
 
+> **2027-01-01 の時点**: 機能の確認（V1〜V13）と速度・制限の確認を、AI 判定を除いて終えました（[機能の確認の結果](#機能の確認の結果)・[速度と制限の確認](#速度と制限の確認)）。
+> AI 判定は Gemini の残高切れで確かめられなかったので、残高を足してから確かめます（[Phase 4](#phase-4-本番の切替05日--監視) の手順 7）。次は Phase 4 です。
+
 `cf.neko-and-plant.com`（Cloudflare Access の内側）に、`NEXT_PUBLIC_APP_BASE_URL=https://cf.neko-and-plant.com` でビルドしたものを出して確認します。
+2-4 のとおり、develop にマージしたものが Workers Builds でここに出ます。
 
 > **本番の Supabase への変更**: Google ログインを検証するには、Supabase Auth の Redirect URLs に
 > `https://cf.neko-and-plant.com/auth/callback` を追加する必要があります。**本番の Supabase の設定変更なので、実施前に確認を取ります**。
-> 検証が終わったら削除します。
+> 検証が終わったら削除します。**2026-12-29 にブラウザでの確認を終えたので削除する**
+> （Gemini の残高を足したあとに cf. で AI 判定を確かめるときは、そのあいだだけ足し直す。下の「[機能の確認の結果](#機能の確認の結果)」）。
 
 検証環境は**本番の DB に繋がる**ため、操作は検証用のアカウントだけで行い、作った投稿は最後に削除します。
 
@@ -695,52 +834,246 @@ GitHub に Cloudflare の API トークンを置かずに済みます。
 | V5 | いいね、投稿削除（service role での Storage 削除）、プロフィール画像の変更、猫の登録 | `$transaction`、service role |
 | V6 | `/news` と `/news/[id]` が表示され、1時間後に更新が反映される | `unstable_cache` と R2 |
 | V7 | `/sitemap.xml` に植物・投稿・プロフィール・お知らせが入り、1時間後に再生成される | ISR とメモリキュー |
-| V8 | `next/image` が AVIF / WebP で返る（レスポンスの `Content-Type`） | `IMAGES` バインディング |
+| V8 | `next/image` が AVIF / WebP で返る（レスポンスの `Content-Type`）。同じ画像を2回開いたときの応答時間 | `IMAGES` バインディング。応答に `Cache-Control` が付かず毎回変換が走っていた（2-3 の確認）ので、Phase 3 で Worker の入口にキャッシュを足した（下の「[写真の表示](#写真の表示v8)」） |
 | V9 | ブラウザのコンソールに CSP 違反が出ず、GA4 が計測される | nonce の受け渡し（D7） |
 | V10 | HTML と `/_next/static/*` の両方にセキュリティヘッダが付いている | `public/_headers`（D8） |
 | V11 | `/api/health` が 200。Hyperdrive の接続先を誤らせると 503 になる | ヘルスチェックが本当に DB を見ているか |
 | V12 | わざとエラーを起こして `ERROR_WEBHOOK_URL` に届く | `after()`（D5） |
 | V13 | 404 / エラーページ、`/robots.txt`、`/manifest.webmanifest` | |
 
+#### 機能の確認の結果
+
+2026-12-28〜2027-01-01 に確かめ、**AI 判定（下）を除いて、すべて満たしました**。
+スクリプト（curl で cf. と本番を見比べる）は `check` を3回（12-28 の 22 時台、12-29 の 11 時台、2027-01-01 の 3 時台）流し、
+3回とも NG は 0 件でした。ブラウザでの確認は 12-29 に検証用の Google アカウントで行い、最後に退会しました。
+
+| # | 結果 | 確かめ方 |
+| --- | --- | --- |
+| V1 | OK（Google でログイン → ログアウト → もう一度ログイン） | ブラウザ。メール・パスワードのログインは開発用の画面（`/signin/dev`）にしかなく、本番と同じビルドでは使えないので見ていない |
+| V2 | OK | 未ログインで6ページ（`/posts/new`・`/plants/new`・`/settings/*` の3つ・`/admin`）が `/signin` への 307 になるのはスクリプト。一般ユーザーの `/admin` が `/` に戻るのはブラウザ |
+| V3 | **投稿は OK。AI 判定は失敗**（Gemini の残高切れ。下） | ブラウザ。写真3枚。植物は検索で既存のものを選んだ |
+| V4 | OK | ブラウザ（トップ・植物詳細・プロフィール） |
+| V5 | OK（猫の登録、プロフィール画像の変更、いいねと取り消し、投稿の削除） | ブラウザ |
+| V6 | OK（一覧と詳細が 200。件数は本番と同じ） | スクリプト。1時間ごとの更新は、本番のお知らせを変えずに済むよう、手元の workerd で間隔を縮めて確かめた |
+| V7 | OK（1時間以上たってから流すと作り直されていた。34 件） | スクリプト（`later`） |
+| V8 | OK（2回目からキャッシュから返る） | スクリプト（下の「[写真の表示](#写真の表示v8)」） |
+| V9 | OK（アプリが原因の CSP 違反は出ない。GA4 のリアルタイムにも数えられた） | スクリプト（script タグ 20 個のすべてに CSP と同じ nonce が付き、nonce はリクエストごとに変わる）とブラウザ。GA4 は 12-30 に、広告ブロッカーの無いブラウザで見た（下） |
+| V10 | OK（HTML と `/_next/static` の両方に、本番と同じ値） | スクリプト |
+| V11 | OK（200） | スクリプト。DB に繋がらないときの 503 は、手元の workerd で確かめた |
+| V12 | OK（2027-01-01。scope `getNewsItem` の通知が Slack に届いた） | Worker に `ERROR_WEBHOOK_URL`（Slack の Incoming Webhook）をシークレットで入れ、スクリプトで存在しないお知らせを開いて 500 を1回起こした。レスポンスの後に送る仕組みは、先に手元の workerd でも確かめた。この起こし方は、存在しないお知らせを 404 にしてからは使えない（[外から起こせる失敗は通知しない](../04-operations/monitoring.md#外から起こせる失敗は通知しない)） |
+| V13 | OK（404 の画面、`/robots.txt`、`/manifest.webmanifest`） | スクリプト |
+| 退会 | OK（Storage の `posts`・`user_profiles`・`user_pets` に、そのユーザーのフォルダが残らない） | ブラウザ |
+
+ブラウザのコンソールには次の3つが出ました。どれもアプリの不具合ではありません。
+
+- `www.googletagmanager.com`（GA4）と `static.cloudflareinsights.com`（Web Analytics）のスクリプトが `net::ERR_BLOCKED_BY_CLIENT`。
+  ブラウザの広告ブロッカーが止めたもので、リクエストは出ているので CSP は通っている（CSP が止めるときは、リクエストを出す前に CSP 違反と出る）。
+  GA4 のリアルタイムに出なかったのもこのため。ブロッカーの無いブラウザで開き直すと、GA4 のリアルタイムに数えられた（12-30）
+- `static.cloudflareinsights.com` は、ゾーンの Web Analytics の自動挿入（[Phase 4](#phase-4-本番の切替05日--監視) の事前）。
+  本番のページにも入っていて、CSP と同じ nonce が付いていることを 2026-12-29 にもう一度確かめた
+- `/manifest.webmanifest` の読み込みが CSP（`default-src 'self'`）に止められた。cf. だけで起きる。ブラウザは manifest を Cookie なしで読みに行くので、
+  Access がログイン画面（別のドメイン）へ転送し、その転送先を CSP が止める。Access の無い本番では起きない
+
+AI 判定（V3）では、Gemini が HTTP 402（`Your prepayment credits are depleted`。前払いの残高切れ）を返していました
+（Workers Logs に残った、scope `identifyPlantFromImage.ai` のエラー）。
+
+- Worker から Gemini まで届き、API キーも有効だった（Workers の問題ではない）。Worker には本番（Vercel）と同じキーを入れたので、本番の AI 判定も同じく失敗する
+- 画面では、写真ごとに「AI判定に失敗しました」と出て、検索で植物を選ぶよう案内される。投稿はできる
+- 残高はすぐには足さないことにした。足したら、Workers で AI 判定を確かめる（[Phase 4](#phase-4-本番の切替05日--監視) の手順 7）。
+  運用の手順は [ai-plant-identification.md](../03-architecture/ai-plant-identification.md#api-が失敗したとき) に書いた
+
 #### 速度と制限の確認
 
 - P6 と同じページの TTFB を Vercel と比べる。目安は **Vercel より遅くならないこと**。
-  P6 は米国から測った値なので、両方とも日本から測り直して比べる（Vercel の Function は既に東京にあるので、速くなることは期待しない）
-- Workers のメトリクスで、リクエストあたりの CPU 時間が上限に対して十分に小さいか
-- Supabase 側の接続数（Hyperdrive のプールの上限が、Supabase のプランの最大接続数に収まっているか）
+  P6 は米国から測った値なので、両方とも日本から測り直して比べる（Vercel の Function は既に東京にあるので、速くなることは期待しない）。
+  **2026-12-29 に、実用上は満たしたと判断した**（下の「測り直した結果」）
+- Workers のメトリクスで、リクエストあたりの CPU 時間が上限に対して十分に小さいか。
+  **P99 で 1.1 秒（上限は 30 秒）で、満たした**（下の「Workers のメトリクス」）
+- Supabase 側の接続数（Hyperdrive のプールの上限が、Supabase のプランの最大接続数に収まっているか）。
+  **ブラウザでの確認のあと（2026-12-29）に見て、最大 19（上限は 60）で、満たした**（Supabase のダッシュボードの Reports → Database の「Peak connections」。
+  Vercel・Hyperdrive（プールの上限は 10）・Supabase 自身のサービスの接続を合わせた数）
+
+2026-12-28 の 22 時台に日本から、P6 と同じ4ページを本番と cf. で交互に7回ずつ測りました（curl。中央値、単位は ms）。
+待ち時間は、TTFB から TLS が終わるまでの時間を引いたもの（サーバーの処理と、その先の往復）です。
+
+| ページ | 本番の TTFB | cf. の TTFB | 本番の待ち時間 | cf. の待ち時間 |
+| --- | --- | --- | --- | --- |
+| `/` | 992 | 1570 | 635 | 1234 |
+| `/plants` | 912 | 1360 | 656 | 1088 |
+| `/plants/27` | 842 | 1443 | 560 | 1130 |
+| `/posts/15` | 818 | 1942 | 546 | 1556 |
+
+- cf. が 0.4〜1.1 秒遅く、目安（Vercel より遅くならないこと）を満たさなかった
+- 日本から測ったが、本番と cf. の両方が Cloudflare の SJC（サンノゼ）に着いた（回線と Cloudflare の経路で決まる。本番も Cloudflare を通っている）。
+  本番は、その先の Vercel の Function が東京で動き、同じ東京の DB に問い合わせる。cf. の Worker は SJC でそのまま動くので、
+  DB に問い合わせるたびに東京と往復していた（Hyperdrive は接続を DB の近くで保つが、問い合わせの往復は Worker と DB の距離で決まる）
+- **Worker を DB の近くで動かす `placement`（`aws:ap-northeast-1`）を入れた**（[deployment.md](../04-operations/deployment.md#worker-を動かす場所)）。
+  入れたあとに同じ方法で測り直した（下の「測り直した結果」）
+- `/posts/[id]`・`/plants/[id]`・`/[aliasId]`・`/news/[id]` では、`generateMetadata`（タイトルや OGP）とページ本体が同じデータを別々に読んでいた。
+  **React の `cache` で、1回の表示の中では1回だけ読むようにした**（[coding-guidelines.md](../02-development/coding-guidelines.md#ページでのデータの読み取り)）。
+  手元で、返事をしない偽の DB に繋ぎに来る数を数えると、最初の表示でプロフィールが 2 → 1、植物が 8 → 6 になった。placement・写真のキャッシュとあわせて、マージ後に測り直した（下の「測り直した結果」）。
+  `/posts/[id]` と `/[aliasId]` では、`getPost`・`getUserProfile` の中のログインの確認（`getActor()`。ログイン中は Supabase Auth に問い合わせる）も2回から1回になった。
+  投稿する画面（`/posts/new`）・猫の設定（`/settings/cats`）・管理画面（`/admin`）は、1回の表示の中で別々の所から `getActor()` を2回呼ぶ。`getActor()` 自体を `cache` で包めばまとめられるが、テスト（Vitest）の React 18 に `cache` が無いので、React 19 に上げるときに回す
+
+**Workers のメトリクス（2026-12-28 の分）**
+
+placement を入れた直後（12-28 から 12-29 に変わるころ）に、Worker の Metrics と Observability を見ました（写真のキャッシュと2回読みの修正を入れる前）。
+
+- CPU 時間は P99 で 1.1 秒。上限（Workers Paid の既定は 30 秒）よりずっと小さい
+- 起動時間（Worker を読み込み、グローバルスコープを実行する時間）は P99 で 465 ms。上限は 1 秒で、超えるとデプロイが失敗する（エラー 10021）。
+  2026-12-27 のデプロイのログでは 166 ms だった。Worker が大きくなると上限に近づくので、見張る値にする
+- リクエスト時間と Wall time は P99 で 1.85 秒。写真の変換（V8 で 1 枚 1.0〜1.9 秒）で決まっていたと考えている
+- 上の3つは、見たときまでの 24 時間分の値で、placement を入れる前の版も混ざっている
+
+ページごとの値は、Observability の Invocations の一覧から読みました（placement の後に TTFB を測った 23:51〜23:55 の分。単位は ms）。
+
+| ページ | 回数 | CPU 時間 | Wall time | 待ち（Wall − CPU） |
+| --- | --- | --- | --- | --- |
+| `/posts/15` | 7 | 200（99〜481） | 453（144〜889） | 138 |
+| `/plants/27` | 7 | 167（79〜545） | 210（128〜824） | 73 |
+| `/plants` | 3（一覧に見えた分） | 126・151・265 | 207・299・580 | 81・148・315 |
+
+- `/posts/15` と `/plants/27` は中央値（最小〜最大）。待ちは、回ごとの Wall − CPU の中央値
+- 時間の大半は CPU だった。DB などの待ちは、中央値で 73〜138 ms
+- 7回のうち 2〜3 回は CPU が 330〜550 ms で、残りは 80〜240 ms だった。重い回は、そのページを初めて処理する Worker に当たった回と考えている。
+  アクセスが少ないうちは、利用者も同じ遅さに当たる
+- `/posts/15` の待ちが `/plants/27` の約 2 倍だった。投稿をタイトル用とページ用に2回読んでいたためと考え、2回読みを直した（上）
+- 軽い回でも CPU が 80〜240 ms かかる。どこで CPU を使っているか（CPU のプロファイル）は、まだ調べていない。Phase 4 で切り替えたあとも遅ければ調べる
+
+**測り直した結果（2026-12-29）**
+
+placement・写真のキャッシュ・2回読みの修正を cf. に出したあとで、同じ4ページを本番と cf. で交互に15回ずつ測りました
+（2026-12-29 の 18 時台。単位は ms。TTFB は中央値（最小〜最大）、待ち時間は中央値）。cf. の 60 回は、すべて東京の近く（`cf-placement: remote-NRT`）で動きました。
+
+| ページ | 本番の TTFB | cf. の TTFB | 本番の待ち時間 | cf. の待ち時間 |
+| --- | --- | --- | --- | --- |
+| `/` | 895（689〜1173） | 985（810〜1336） | 623 | 686 |
+| `/plants` | 787（643〜1591） | 861（744〜1388） | 515 | 568 |
+| `/plants/27` | 783（645〜904） | 922（732〜1119） | 518 | 594 |
+| `/posts/15` | 812（641〜1084） | 791（716〜989） | 550 | 518 |
+
+3回の測定で、cf. と本番の差は次のように縮みました（cf. − 本番。「TTFB の差 / 待ち時間の差」、単位は ms）。
+
+| ページ | 12-28 22:56（placement の前。7回） | 12-28 23:51（placement の後。7回） | 12-29 18:23（3つとも入れた後。15回） |
+| --- | --- | --- | --- |
+| `/` | +578 / +599 | −49 / −119 | +90 / +63 |
+| `/plants` | +448 / +432 | +341 / +257 | +74 / +53 |
+| `/plants/27` | +601 / +570 | +10 / −19 | +139 / +76 |
+| `/posts/15` | +1124 / +1010 | +215 / +216 | −21 / −32 |
+
+- cf. の待ち時間は、1,088〜1,556 ms から 518〜686 ms になった（0.5〜1.0 秒の短縮）
+- **目安（Vercel より遅くならないこと）は、実用上は満たしたと判断した**。厳密には、3ページで待ち時間が 0.05〜0.08 秒遅い。
+  ただ、ページの処理を変えていない `/` と `/plants` でも、差は 23:51 と 12-29 の間で 0.14〜0.27 秒動いた。0.1 秒より小さい差は、測るたびの揺れに埋もれる
+- 手元から着いた Cloudflare の拠点は、測るたびに変わった（22:56 は両方 SJC、23:51 は本番 LAX・cf. SJC、12-29 は本番 SJC・cf. LAX）。
+  TTFB の差には拠点までの接続の違い（12-29 は 0.01〜0.06 秒）が入るので、Workers と Vercel を比べるときは待ち時間の差を見る
+- 2回読みの修正のあとで `/posts/15` の差が +215 から −21 になったが、揺れと区別できるほどではない
+- この4ページは R2・D1 のキャッシュを使わない（使うのはお知らせと sitemap だけ）。残りの差は、Worker の中の処理（ページを組み立てる CPU の時間など）と考えている（上のメトリクス）
+- cf. は Cloudflare Access の内側にあり、アクセスも検証の分しかない。**Phase 4 で切り替えたあと、実際のアクセスがある状態で測り直す**（[Phase 4](#phase-4-本番の切替05日--監視) の手順 6）
+
+#### 写真の表示（V8）
+
+2026-12-28 に日本から、同じ写真（AVIF）を本番と cf. で3回ずつ取りました（curl）。
+
+| | 本番（Vercel） | cf. |
+| --- | --- | --- |
+| TTFB（ms） | 495 / 446 / 390 | 1,868 / 1,017 / 1,756 |
+| `Cache-Control` | `public, max-age=14400, must-revalidate` | 無し |
+| 大きさ | 29,343 B | 45,718 B |
+
+- cf. は毎回 1〜2 秒かかり、2回目からも速くならなかった。2-3 で分かっていたとおり、OpenNext は元の画像の `Cache-Control` に `immutable` が無いと
+  応答に `Cache-Control` を付けないので、表示のたびに Supabase から元の画像を取り直して変換していた。ブラウザにも残らない。OpenNext に変える設定は無い
+- **Worker の入口で、変換した写真を Cache API に 4 時間置くようにした**（[deployment.md](../04-operations/deployment.md#写真のキャッシュ)）。
+  OpenNext の説明にある Custom Worker のやり方で `.open-next/worker.js` を包み、`/_next/image` だけを扱う。応答には本番と同じ `Cache-Control` を付ける。
+  手元の workerd では、同じ写真の 1 回目が 1.1 秒、2 回目からが 0.01 秒になった。マージ後に cf. で測り直した（下）
+- 選ばなかった案
+  - Workers Cache（`wrangler.jsonc` の `cache`）: Worker のすべての応答にかかるので、ページや ISR の応答まで見直す必要がある。
+    有効にすると、静的ファイルへのアクセスも Workers のリクエストとして課金される
+  - `/cdn-cgi/image` の URL で変換する loader: アプリが写真の URL を作る方法が変わり、Vercel と Workers の両方で動かすあいだは分岐が要る。ゾーンの設定も要る
+- 入口を変えたので、`cloudflare-env.d.ts` の型は入口（`cloudflare-worker.mjs`）を読む形になり、ビルドの出力（`.open-next/`）の有無で変わらなくなった。
+  `npm run cf-typegen` で `.open-next/` を消すのをやめた（2-3 の3つ目の PR で、消してから作るようにしていた）
+- 残したこと
+  - AVIF が本番の約 1.5 倍の大きさ。Next.js 自身は AVIF に変換するときに画質の値を下げる（75 なら 47 相当）が、OpenNext は 75 のまま Cloudflare Images に渡すため。
+    直すなら `next.config.ts` の `images.qualities` にも関わるので、別に扱う
+  - Cloudflare Images の無料枠（変換の組み合わせが月 5,000）。キャッシュしても数は減らない。Phase 4 の前に見積もる（[Phase 4](#phase-4-本番の切替05日--監視) の事前）
+  - 削除した投稿の写真が、キャッシュに最長 4 時間残る（今の本番の Vercel も同じ）。急ぐときはタグで消す（deployment.md）
+
+キャッシュを cf. に出したあとの 2026-12-29 の 11 時台に、同じ方法で測り直しました。
+
+| | 本番（Vercel） | cf. |
+| --- | --- | --- |
+| TTFB（ms） | 496 / 479 / 559 | 1,201 / 629 / 665 |
+| `Cache-Control` | `public, max-age=14400, must-revalidate` | 本番と同じ |
+| `Cache-Status` | （見ていない） | 1回目は `next-image; fwd=uri-miss; stored`、2・3回目は `next-image; hit` |
+| 大きさ | 29,343 B | 45,718 B（AVIF） |
+
+- 1回目で変換してキャッシュに置き、2回目からはキャッシュから返った。応答に `Cache-Control` が付いたので、ブラウザにも残る
+- 2・3回目どうしで比べると、cf. は本番より 0.11〜0.15 秒遅い（前は 0.6〜1.4 秒遅かった）。
+  キャッシュは Worker が動く東京の近くにある。手元からのアクセスは米国の拠点に着くことが多く（TTFB の3回の測定では毎回 SJC か LAX）、
+  キャッシュから返すときも東京まで往復するので、その分が残っていると考えている
+- 大きさは前と同じ（上の「残したこと」）
 
 #### CI への追加
 
-`pull_request.yml` に次のジョブを足します。
+CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR で前に出しました（2026-12-28。`pull_request.yml` の `workers-build` ジョブ）。
+3つ目は Phase 3 で `playwright.yml` に足しました（2026-12-28。`e2e (workers)`）。
 
-- `opennextjs-cloudflare build` で、Worker のバンドルが作れなくなる変更を PR の段階で止める
+- `opennextjs-cloudflare build` で、Worker のバンドルが作れなくなる変更を PR の段階で止める（**2-3 で入れた**）
 - **Worker の大きさを確かめる**。`wrangler deploy --dry-run` の大きさが決めた値（例: 非圧縮 20 MiB。PoC では 13.2 MiB）を超えたら失敗させる。
-  P9 の Turbopack の不具合のように、ビルドは通るのに Worker だけが膨らむ変化を自動で止めるため
-- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
+  P9 の Turbopack の不具合のように、ビルドは通るのに Worker だけが膨らむ変化を自動で止めるため（**2-3 で入れた**。上限の目安は 20 MiB にした）
+- **`opennextjs-cloudflare preview`（workerd）に対して、主要ページと Server Action を確かめる**（**Phase 3 で入れた**）。今の E2E は `next dev`（Node.js と Node.js 用の生成物）に対して流しているので、
   本番と同じ Workers 用の生成物と workerd の組み合わせは、このジョブでしか毎回は確かめられない（P9）。
-  Playwright の `@public` タグをそのまま流すか、数ページの確認に絞るかは、実行時間を見て決める
+  実行時間が短かったので、Playwright の `@public` をそのまま流すことにした。`playwright.yml` を2つの組（`e2e (dev)` / `e2e (workers)`）にして並べて流すので、
+  PR の待ち時間はほとんど延びない。手元では 32 件が 57 秒で通った（`/plants` の「もっと見る」で、未認証で呼べる Server Action の検索も通る）。
+  開発用のログイン画面（`/signin/dev`）を使う1件は、本番と同じビルドではログインできない画面なので、`@dev-login` を付けて外した。
+  ログインが要る Server Action（投稿・いいね・削除など）は、続く PR で足した（2026-12-28）。本番と同じビルドでは `/signin/dev` でログインできないので、
+  テストの準備で Supabase の API にログインし、アプリと同じ `@supabase/ssr` に作らせた Cookie をブラウザに入れる（`e2e/auth-api.setup.ts`）。
+  `@user` の 24 件と `@admin` の 5 件が加わり、手元では準備の 2 件を含めて 63 件が 2.1 分で通った。
+  AI 判定の設定（mock と上限）は、dev の組では Playwright が `next dev` に渡しているが Worker には届かないので、プレビューの `--var` で渡す
+  （渡さずに流すと、投稿フローの 3 件が本番向けの上限（1分に10回）に掛かって落ちた）。
+  手元の workerd では、AI は mock、DB と Storage は手元の Supabase なので、本物の AI（Gemini）・Hyperdrive・本番の Supabase との組み合わせは、
+  これまでどおり Phase 3 のブラウザでの確認（V3〜V5）で見る
 
 ### Phase 4: 本番の切替（0.5日 + 監視）
 
 **事前**
 
-- Phase 2-1 の DNS 移管が終わっていて、レコードの TTL を短くしてある
-- Cloudflare のゾーン設定
-  - SSL/TLS を **Full (strict)** にする
-  - **Rocket Loader と Email Address Obfuscation を無効にする**。どちらも HTML にスクリプトを差し込み、nonce を使った CSP に違反する
-  - Cloudflare Web Analytics の自動挿入を使わない（同じく CSP に違反する）
+- DNS の移管は要らない（ゾーンは既に Cloudflare にある。P4）
+- Cloudflare のゾーン設定（2026-12-26 の P4 の確認をもとに書き直した）
+  - SSL/TLS は **Full (strict)**（設定済み）
+  - **Always Use HTTPS を有効にする**（今は無効。Vercel が http を https に転送している。切替後は Worker が転送しないため）
+  - Rocket Loader は無効のまま。Email Address Obfuscation と Web Analytics の自動挿入は、今の本番（nonce を使った CSP）で有効のまま動いていて、
+    Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする。
+    2026-12-29 の V9 では、cf. でも CSP に止められていなかった（[機能の確認の結果](#機能の確認の結果)）
   - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
 - 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
+- Worker に `ERROR_WEBHOOK_URL` を入れ、V12（エラーの通知が届く）を確かめてある。手順 4 で通知を見るため。
+  **済み**（2027-01-01。Worker のシークレットは本番に切り替えても使われる）
+- 存在しないお知らせの ID を開かれても、500 とエラーの通知が出ない（Worker の通知が本番の通知になると、外から何度でも通知を飛ばせるため）。
+  **済み**（一覧に無い ID は Notion に問い合わせずに 404。[外から起こせる失敗は通知しない](../04-operations/monitoring.md#外から起こせる失敗は通知しない)）。
+  2027-01-01 に cf. で確かめた（存在しない ID で 404 の画面が出て、Slack に通知は来なかった）
+- プライバシーポリシーの外部サービスに、Cloudflare（サイトの配信と保護・Web Analytics・お問い合わせメールの転送）と
+  Notion（お問い合わせフォーム）が載っている。Web Analytics は今の本番でも動いているので、次の develop → main で本番に出す。
+  **済み**（2027-01-01。[Cloudflare Web Analytics](../04-operations/analytics.md#cloudflare-web-analytics)）
+- Cloudflare Images の無料枠（変換の組み合わせが月 5,000。元の画像と幅の組み合わせを月に1回数える）に収まるかを、写真の数から見積もる。
+  超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）
+- develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）
 - **作業中は main へマージしない**（Vercel と Cloudflare の両方にデプロイが走るため）
 
 **手順**
 
-1. 本番の Worker をデプロイし、カスタムドメインを付ける前に `workers.dev` の URL で表示を確認する
+1. Workers Builds の本番ブランチを `main` に戻す（Settings → Build → Branch control。2-4 で検証のあいだだけ `develop` にしている）。
+   本番用のビルド変数で main をビルドし（最初のビルドは main 向けの Deploy Hook で始める）、`cf.neko-and-plant.com`（Access の内側）で表示を確認する
+   （`workers.dev` は無効にしてある）
 2. Workers のカスタムドメインに `neko-and-plant.com`（`www` があればそれも）を追加する。Vercel を向いている既存のレコードと衝突するので、
    置き換える（削除が必要な場合は、削除から追加までを続けて行い、名前解決できない時間を短くする）
 3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する
 4. 1〜2時間、Workers Logs と Webhook の通知、UptimeRobot を見る
 5. Search Console でクロールエラーが増えていないか、翌日以降に確認する
+6. 翌日以降に、Phase 3 と同じ4ページの TTFB を日本から測り、[速度と制限の確認](#速度と制限の確認) の本番（Vercel）の値と比べる。
+   Workers のメトリクスで CPU 時間と起動時間も見る。遅ければ、手元の workerd で CPU のプロファイルを取り、どこで CPU を使っているかを調べる
+7. Gemini の前払いの残高を足したら、Workers で写真を1枚選び、AI 判定の候補が出るかを確かめる
+   （Phase 3 では残高切れで確かめられなかった。[機能の確認の結果](#機能の確認の結果)）。
+   Phase 4 の切替より前なら cf. で確かめ、そのあいだだけ Supabase の Redirect URL を足し直す。切替のあとなら本番で確かめる
 
 **ロールバック**
 
@@ -757,8 +1090,8 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 - `package.json` の `vercel-build` を削除する。`.gitignore` の `.vercel` も削除する
 - Prisma の生成物の差し替え（P9）は残す。Node.js 用の生成物は、開発とテスト（`next dev`・Vitest・E2E のシード）で使い続ける
 - 4.5MB 上限を前提にしたコメントを直す（D14）。`MAX_PROCESSED_IMAGE_SIZE`（4MB）の値は変えず、理由を書き換える
-- `overrides.sharp` は Workers では使われないが、`npm audit` の対象には残るので、外すかどうかを判断する
-- 検証用サブドメイン、Cloudflare Access のアプリ、Supabase Auth の検証用 Redirect URL を削除する
+- 検証用サブドメインと Cloudflare Access のアプリを削除する。Supabase Auth の検証用 Redirect URL は Phase 3 のあとに削除する
+  （AI 判定の確認のために足し直していたら、ここで削除する）
 - Vercel のプロジェクトを削除し、プランを解約する
 - 下記のドキュメントを更新し、本書を `99-archive/` へ移す
 - 次の作業（モノレポ化。[api-plan.md](./api-plan.md#3-モノレポ化)）へ進む
@@ -794,24 +1127,33 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 
 実行時の値は `wrangler secret put <名前>` か、ダッシュボードの Worker の設定から登録します。
 `nodejs_compat` と新しい `compatibility_date` の組み合わせで、これらは `process.env` から読めます（コードの変更は不要）。
+`wrangler.jsonc` に `keep_vars: true` を置いたので、ダッシュボードで登録した変数（シークレットでないもの）もデプロイで消えません（2-3）。
+
+**`.env` のファイルは Worker に埋め込まれます。** OpenNext はビルドのときに `.env`・`.env.production`・`.env.local`・`.env.production.local` の中身を
+Worker に入れ、実行時の変数が無いものに使います。Workers Builds のチェックアウトにはこれらのファイルが無い（`.gitignore`）ので問題になりませんが、
+手元からデプロイすると `.env.local` の値が入ります。デプロイは Workers Builds だけで行います。
 
 ## 6. リスクと対策
 
 | リスク | 影響 | 対策 |
 | --- | --- | --- |
-| Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある） |
+| Worker の起動が上限（1秒）を超える | デプロイできない | Phase 0 で測った。Worker は非圧縮 14.9 MiB（上限 64 MiB。Next.js 16.5.1 と P9 の形では 13.2 MiB）、起動の CPU 時間はローカルで約 280 ms。デプロイ時に Wrangler が出す `startup_time_ms` を見て、増えてきたらグローバルスコープでの初期化を減らす（Prisma の `compilerBuild = "small"` で Wasm を約半分にする手もある）。Workers Builds の最初のデプロイ（2026-12-27）では、Worker は 13,806 KiB（gzip 3,312 KiB）、起動時間は 166 ms だった |
 | Prisma の生成物が Workers で動かない | Worker の上で最初のクエリから失敗する。ビルドは通るので気づきにくい | Workers 用のビルドのときだけ Workers 用の生成物に差し替える（P9。2-3）。PoC の `preview` で主要ページと Server Action が動くことを確かめた。CI で OpenNext のビルドを workerd の上で動かして、毎回確かめる（Phase 3 の「CI への追加」） |
-| Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる。Next.js に報告し、直ったら除外を外す |
+| Turbopack の追跡が広がりすぎる（Next.js 16.3 以降で Wasm を読み込むとき） | Worker が 58 MiB に膨らむ（上限 64 MiB）。Vercel では Function の上限を超える | Vercel は Node.js 用の生成物のままにし、Workers 用のビルドだけ追跡から除外する（P9）。Worker の大きさを CI で確かめる（2-3 で入れた。圧縮前で 20 MiB を超えたら失敗）。Next.js に報告し、直ったら除外を外す |
 | Next.js 16 で Turbopack が既定のビルドになる | 本番の表示や動作が webpack のときと変わる | 1-5 を単独の PR にし、CI と Vercel のプレビュー・本番で確かめる（2026-12-18 に本番に出し、確かめた） |
 | Prisma のクライアントをリクエスト間で共有してしまう | 本番で断続的にクエリが失敗する | Phase 1-2 で呼び出しを `getPrisma()` に一本化し、Phase 2-3 で Workers 用の経路を足す。Workers で context が取れないときはエラーにする |
 | core の切り出し（Phase 1-2）で動作が変わる | 認可の漏れ、表示の崩れ | ドメインごとに PR を分け、既存のユニットテストと E2E を通す。認可は core の中で行い、core のテストで確かめる |
 | Prisma 8 の正式版が出て、7 系の保守が終わる | 依存の脆弱性に対応できなくなる | 8 は ORM の操作方法から変わるので、正式版が出たら 7 系の保守期間と移行手順を確認して別に計画する（P7） |
 | Hyperdrive のクエリキャッシュで古い値が返る | いいね数などが更新されない、ヘルスチェックが嘘をつく | キャッシュを無効にして作成する（Phase 2-2） |
-| レスポンス後の処理が打ち切られる | エラー通知が届かない | `after()` に載せる（Phase 1-3）。V12 で確認する |
+| レスポンス後の処理が打ち切られる | エラー通知が届かない | `after()` に載せる（Phase 1-3）。V12 で、Worker から通知が届くことを確かめた（2027-01-01） |
 | キャッシュの設定漏れ | お知らせや sitemap が更新されない、投稿が一覧に出ない | V4・V6・V7 で確認する |
-| Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader などを無効にする（Phase 4）。V9 で確認する |
+| Cloudflare の機能が HTML を書き換える | CSP 違反で GA などが止まる | Rocket Loader は無効。Email Obfuscation と Web Analytics の自動挿入は今の本番で CSP 違反なく動いている（P4）。V9 で確認し、違反が出たら無効にする（Phase 4） |
+| 手元から Worker をデプロイする | `.env.local` の値が Worker に埋め込まれる | `deploy` / `upload` のスクリプトを置かず、デプロイは Workers Builds だけで行う（2-3・[5](#5-環境変数の置き場)） |
+| Workers Builds のトークンの権限が広い | トークンが漏れると、Workers 以外（R2・KV・Queues・メールのルーティングなど）まで操作される | トークンは Cloudflare の中だけで使い、GitHub には置かない。デプロイに要る権限（Workers のスクリプト・ルート、D1、Hyperdrive、R2 など）に絞るかを Phase 5 までに決める。絞るなら、絞ったあとにビルドとデプロイが通ることを確かめる（2-4） |
+| `next/image` の最適化がキャッシュされない | 画像の表示が遅くなる。変換の数は「元画像と設定の組み合わせを月に1回」なので料金は増えない | V8 で 1 枚 1〜2 秒かかったので、Worker の入口で変換の結果を Cache API に 4 時間置くようにした（Phase 3。[写真の表示](#写真の表示v8)）。2026-12-29 に、2回目からキャッシュから返る（0.6 秒台）ことを cf. で確かめた |
+| Cloudflare Images の無料枠を超える | 新しい写真の変換が `9422` のエラーになり、写真が出ない | 月 5,000 の組み合わせに収まるかを Phase 4 の前に見積もり、超えそうなら有料にする |
 | 静的アセットにセキュリティヘッダが付かない | `nosniff` などが抜ける | `public/_headers`（Phase 2-3）。V10 で確認する |
-| 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ、検証用アカウントだけで操作して後で消す |
+| 検証環境が本番 DB を使う | テストデータが本番に残る | Cloudflare Access で閉じ（`workers.dev` とプレビュー URL も無効）、検証用アカウントだけで操作して後で消す |
 | デプロイ直後に古いタブの Server Action が失敗する | 投稿などが1回失敗する | Vercel でも Skew Protection を使っていなければ今と同じ。OpenNext の `skewProtection` は実験扱いなので、今回は入れない |
 | Next.js 15 のセキュリティ修正が終わる（2027-01-31）、OpenNext が 15.5 系のサポートを外す | 脆弱性に対応できなくなる。Next.js の更新が先に必要になる | 移行の前に Vercel のまま Next.js 16 に上げる（1-5。2026-12-13 に決定。OpenNext の対象は 16.4.5 以上）。2026-12-18 に 16.5.2 を本番に出した |
 | Cloudflare が Next.js の実行方式の軸足を vinext に移す | OpenNext の更新や、新しい Next.js への対応が遅れる | 新しいアプリには vinext が勧められている（2026-12 時点）。移行は PoC で動いた OpenNext で進め、vinext は移行が終わってから評価する |
@@ -823,7 +1165,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | --- | --- | --- |
 | Phase 0 事前確認と PoC | 0.5〜1日 | なし |
 | Phase 1 両対応の変更 | 5〜9日（うち 1-2 の core の切り出しが 3〜5日、1-5 の Next.js 16 への更新が 1〜2日） | Vercel のまま通常のリリース |
-| Phase 2 Cloudflare 側の構築 | 1〜1.5日（Prisma の生成物の差し替えを含む） | DNS 移管（向き先は Vercel のまま） |
+| Phase 2 Cloudflare 側の構築 | 1〜1.5日（Prisma の生成物の差し替えを含む） | なし（`cf` のレコードと Worker が増えるだけ。DNS の移管は要らなかった。2-1） |
 | Phase 3 検証 | 1〜2日 | 本番 Supabase の Redirect URL に一時的に追加 |
 | Phase 4 本番の切替 | 0.5日 + 監視 | **切替**。DNS の付け替えだけで戻せる |
 | Phase 5 後片付け | 0.5日 | 切替の2〜4週間後 |

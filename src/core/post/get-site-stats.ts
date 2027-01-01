@@ -1,4 +1,4 @@
-import { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "#prisma/client";
 import type { Db } from "../db";
 
 /** サイト全体の集計 (ヒーロー・図鑑ヘッダー用) */

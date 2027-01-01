@@ -1,4 +1,4 @@
-import { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "#prisma/client";
 import type { Db } from "../db";
 import { isId } from "../id";
 import type { UserPlantCollectionItemData } from "./types";

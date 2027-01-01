@@ -1,4 +1,4 @@
-import { Prisma } from "../../generated/prisma/client";
+import { Prisma } from "#prisma/client";
 import type { Db } from "../db";
 
 /** 植物ごとの共存実績 */

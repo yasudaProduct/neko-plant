@@ -88,10 +88,47 @@ export default function PrivacyPage() {
               Supabase（ユーザー認証、データベース、画像の保存）
             </li>
             <li>
-              Google（Googleアカウントによるログイン認証、アクセス解析（Google Analytics））
+              Cloudflare（サイトの配信と保護、アクセス解析（Cloudflare Web Analytics）、お問い合わせメールの転送）
             </li>
             <li>
+              Google（Googleアカウントによるログイン認証、アクセス解析（Google Analytics））
+            </li>
+            <li>Notion（お問い合わせフォーム）</li>
+            <li>
               外部AIサービス（Google Gemini等）：投稿フローで選択した写真を、植物名の判定のために送信します
+            </li>
+          </ul>
+
+          <h3 className="text-lg font-semibold mt-6 mb-3">アクセス解析について</h3>
+          <p className="mb-4">
+            当サイトは、利用状況の把握とサービスの改善のため、Google Analytics と Cloudflare Web Analytics を利用しています。
+          </p>
+          <ul className="list-disc pl-6 space-y-2">
+            <li>
+              Google Analytics は、Cookie を使って、閲覧したページやブラウザの種類などの情報を集めます。
+              氏名やメールアドレスなど、個人を直接特定する情報は送っていません。
+              Cookie はブラウザの設定で無効にでき、Google が提供する
+              <a
+                href="https://tools.google.com/dlpage/gaoptout?hl=ja"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 hover:underline"
+              >
+                Google アナリティクス オプトアウト アドオン
+              </a>
+              でも収集を止められます。Google によるデータの扱いは、
+              <a
+                href="https://policies.google.com/technologies/partner-sites?hl=ja"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 hover:underline"
+              >
+                Google のサービスを使用するサイトやアプリから収集した情報の Google による使用
+              </a>
+              をご覧ください。
+            </li>
+            <li>
+              Cloudflare Web Analytics は、閲覧されたページ、参照元、ブラウザ・OS・国、ページの表示速度などを、個人を特定しない統計として集めます。
             </li>
           </ul>
         </section>
@@ -145,7 +182,7 @@ export default function PrivacyPage() {
         </section>
 
         <div className="mt-8 text-sm text-gray-500">
-          <p>最終更新日：2026年7月11日</p>
+          <p>最終更新日：2027年1月1日</p>
         </div>
       </div>
     </div>

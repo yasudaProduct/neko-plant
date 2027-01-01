@@ -9,6 +9,10 @@
 | `npm run build` | プロダクションビルド |
 | `npm run start` | ビルド済みアプリを起動 |
 | `npm run vercel-build` | `prisma generate` + ビルド（Vercel が使う） |
+| `NEKO_BUILD_TARGET=workers npx next build` | Cloudflare Workers 向けの設定で Next.js のビルドだけを行う。Prisma の生成物が差し替わるかを確かめるときに使う（[database.md](../04-operations/database.md#workers-向けのビルド)） |
+| `npm run preview` | OpenNext で Workers 向けにビルドし、手元の Workers（`wrangler dev`、:8787）で動かす。DB はローカルの Supabase（`supabase start`）に繋ぐ（[deployment.md](../04-operations/deployment.md#cloudflare-workers移行中)） |
+| `npm run cf-typegen` | `wrangler.jsonc` のバインディングの型（`cloudflare-env.d.ts`）を作り直す。`wrangler.jsonc` のバインディングや入口（`main`）を変えたら実行してコミットする |
+| `npm run cf-typegen -- --check` | `cloudflare-env.d.ts` が `wrangler.jsonc` と合っているかだけを確かめる（ファイルは書き換えず、ずれていたら失敗する）。CI の `workers-build` ジョブと同じ確認（[deployment.md](../04-operations/deployment.md#workers-build-ジョブが落ちたとき)） |
 | `npm run lint` | ESLint（`src` が対象。設定は `eslint.config.mjs`） |
 
 ## テスト
@@ -20,6 +24,7 @@
 | `npm run test:ui` | Vitest UI |
 | `npm run test:db` | pgTAP で RLS・ストレージポリシーを検証（要: `supabase start`） |
 | `npm run e2e` | Playwright E2E（:3001 で dev サーバーを自動起動） |
+| `E2E_TARGET=workers npm run e2e` | Workers 向けのビルドを :8787 の workerd（`opennextjs-cloudflare preview`）で動かし、デスクトップの E2E（未認証・一般ユーザー・管理者）を流す。先に `npx @opennextjs/cloudflare build` でビルドし、:8787 で動いているプレビューは止めておく（[testing.md](./testing.md#workers-向けのビルドに対して流す)） |
 | `npm run e2e:ui` | Playwright UI モード |
 | `npm run seed:e2e` | E2E/開発用データを投入 |
 | `npx playwright install` | ブラウザのインストール（初回のみ） |
@@ -39,7 +44,7 @@
 | `supabase db diff -f <名前>` | ローカルDBの変更から差分マイグレーションを生成 |
 | `supabase db diff --schema storage,auth,public -f <名前>` | storage/auth を含めて差分を出す |
 | `npm run db:pull` | DB → `schema.prisma` 同期 + Prisma Client 再生成 |
-| `npx prisma generate` | Prisma Client だけを `src/generated/prisma` に作り直す（`npm install` の postinstall でも走る） |
+| `npx prisma generate` | Prisma Client だけを作り直す（`src/generated/prisma` と、Workers 向けのビルドで使う `src/generated/prisma-workers`。`npm install` の postinstall でも走る） |
 
 **`prisma db push` / `prisma migrate` は使いません。** `npx prisma db pull` を直接実行せず、`.env.local` を読み込む `npm run db:pull` を使います。
 理由と手順は [../04-operations/database.md](../04-operations/database.md) を参照してください。

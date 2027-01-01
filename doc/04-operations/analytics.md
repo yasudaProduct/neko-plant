@@ -80,13 +80,30 @@ GA4 でも数えると、二重管理になったうえ数字がずれて混乱�
 **個人を特定できる値をイベントに載せないでください。** 検索語はユーザーの入力なので、
 自由記述のコメント本文などは絶対に送らないこと。プライバシーポリシーの記載範囲を超えます。
 
+### Cloudflare Web Analytics
+
+**コードには入っていません。** Cloudflare のゾーンの設定（Web Analytics の自動挿入）で、Cloudflare が HTML にスクリプト
+（`static.cloudflareinsights.com/beacon.min.js`）を差し込みます。2026-12-26 の確認（[移行計画](../05-backlog/cloudflare-migration-plan.md)の P4）で有効になっていて、
+本番と `cf.` の両方に入ります。
+
+- 見られるもの: ページの表示速度（Core Web Vitals を含む）と、ページビュー・訪問数を、国・ページ・参照元・ブラウザ・OS・端末の種類で分けたもの。
+  Cloudflare によると、訪問者の個人データは集めません（[About](https://developers.cloudflare.com/web-analytics/about/)）
+- 送り先は同じドメインの `/cdn-cgi/rum` です。差し込まれるスクリプトにはページの CSP と同じ nonce が付くので、CSP を変えずに動きます
+  （[security.md](../03-architecture/security.md#その他の防御)）
+- GA4 と同じく広告ブロッカーで止まるので、指標には使いません。表示速度の傾向を見る補助です
+- 見る場所は、Cloudflare のダッシュボードの Web Analytics です
+
 ### 計測を足すときのルール
 
 外部の計測サービスを追加する場合、**2箇所の更新が必須**です。
 
 1. **CSP** — `src/lib/supabase/middleware.ts`。本番は nonce ベースで `script-src 'self'` のみです。
    外部スクリプトを読む計測ツールはそのままでは動きません。
-2. **プライバシーポリシー** — `src/app/privacy/page.tsx` の第三者提供の記載。
+2. **プライバシーポリシー** — `src/app/privacy/page.tsx` の外部サービスの一覧と「アクセス解析について」。
+
+**Cloudflare の設定だけで、コードを変えずに計測が増えることもあります**（上の Web Analytics の自動挿入など）。
+Cloudflare の設定で計測やスクリプトの差し込みを有効にしたときも、プライバシーポリシーを直してください。
+2027-01 まで、Web Analytics がプライバシーポリシーに載っていませんでした。
 
 ## 改善ループ（週次・30分）
 

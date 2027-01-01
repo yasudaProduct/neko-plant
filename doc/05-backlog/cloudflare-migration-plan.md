@@ -1,6 +1,6 @@
 # Vercel → Cloudflare Workers 移行計画
 
-> **ステータス: 進行中（2026-12 に再開）**。現行のデプロイ構成は [../04-operations/deployment.md](../04-operations/deployment.md) です。
+> **ステータス: 進行中（2026-12 に再開。2027-01-01 から Phase 4 の本番の切替）**。現行のデプロイ構成は [../04-operations/deployment.md](../04-operations/deployment.md) です。
 >
 > **再開の理由: アプリ版と API を作ることにしたため。** Expo（React Native）でアプリを作り、アプリが使う API を
 > web とは別の Cloudflare Worker として立てます。業務ロジックは `packages/core` に置いて web（Server Actions）と API で共有し、
@@ -22,7 +22,7 @@
 | 移さないもの | Supabase（DB / Auth / Storage）。**データ移行は発生しない** |
 | 実行方式 | [OpenNext の Cloudflare アダプタ](https://opennext.js.org/cloudflare)（`@opennextjs/cloudflare`）で Workers 上の Node.js 互換ランタイムに載せる。Edge ランタイム前提の旧 `next-on-pages`（Pages）は使わない |
 | 進め方 | **両方で動く変更を先に Vercel で本番に出し、最後に基盤だけを切り替える**。切替の PR を小さくし、問題が出たときに原因を基盤に絞り込めるようにする |
-| ロールバック | DB が共通なので、**DNS を Vercel に戻すだけ**で戻せる。安定するまで Vercel プロジェクトは消さない |
+| ロールバック | DB が共通なので、**DNS を Vercel に戻すだけ**で戻せる（次に main にマージする前に、`wrangler.jsonc` の `routes` も戻す。[Phase 4](#phase-4-本番の切替05日--監視) のロールバック）。安定するまで Vercel プロジェクトは消さない |
 
 ### 今回やらないこと
 
@@ -1040,12 +1040,16 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
 - DNS の移管は要らない（ゾーンは既に Cloudflare にある。P4）
 - Cloudflare のゾーン設定（2026-12-26 の P4 の確認をもとに書き直した）
   - SSL/TLS は **Full (strict)**（設定済み）
-  - **Always Use HTTPS を有効にする**（今は無効。Vercel が http を https に転送している。切替後は Worker が転送しないため）
+  - **Always Use HTTPS を有効にする**（P4 の 2026-12-26 には無効で、Vercel が http を https に転送していた。切替後は Worker が転送しないため）。
+    **済み**（2027-01-01 にダッシュボードで有効にした）。同じ日に `http://neko-and-plant.com/` を GET すると（パスとクエリを付けても）、
+    Cloudflare が https に 301 で転送していた（Vercel のヘッダ（`x-vercel-id`）なし）
   - Rocket Loader は無効のまま。Email Address Obfuscation と Web Analytics の自動挿入は、今の本番（nonce を使った CSP）で有効のまま動いていて、
     Web Analytics のスクリプトには CSP と同じ nonce が付いていた。Workers に切り替えても同じ形のはずなので変えず、V9 で CSP 違反が出ないかを見る。出たら無効にする。
     2026-12-29 の V9 では、cf. でも CSP に止められていなかった（[機能の確認の結果](#機能の確認の結果)）
-  - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する
-- 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`）とシークレットが入っている
+  - Bot Fight Mode が外形監視（UptimeRobot）を弾かないか確認する。
+    外形監視はまだ作っていないので、切り替えのあとで作り、Up になるかで確かめる（本番は今も Cloudflare を通っているので、Bot Fight Mode の効き方は切り替えの前後で変わらない）。
+    それまでは、切り替えのあと1時間、`/api/health` とトップを外から1分ごとに GET して確かめる（手順 4）
+- 本番用のビルド変数（`NEXT_PUBLIC_APP_BASE_URL=https://neko-and-plant.com`。手順 1 で変える）とシークレットが入っている
 - Worker に `ERROR_WEBHOOK_URL` を入れ、V12（エラーの通知が届く）を確かめてある。手順 4 で通知を見るため。
   **済み**（2027-01-01。Worker のシークレットは本番に切り替えても使われる）
 - 存在しないお知らせの ID を開かれても、500 とエラーの通知が出ない（Worker の通知が本番の通知になると、外から何度でも通知を飛ばせるため）。
@@ -1055,19 +1059,34 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
   Notion（お問い合わせフォーム）が載っている。Web Analytics は今の本番でも動いているので、次の develop → main で本番に出す。
   **済み**（2027-01-01。[Cloudflare Web Analytics](../04-operations/analytics.md#cloudflare-web-analytics)）
 - Cloudflare Images の無料枠（変換の組み合わせが月 5,000。元の画像と幅の組み合わせを月に1回数える）に収まるかを、写真の数から見積もる。
-  超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）
-- develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）
-- **作業中は main へマージしない**（Vercel と Cloudflare の両方にデプロイが走るため）
+  超えると新しい写真の変換が `9422` のエラーになって写真が出ないので、超えそうなら有料（1,000 の組み合わせごとに $0.50）にする（[写真の表示](#写真の表示v8)）。
+  **済み**（2027-01-01。本番のページ 35 枚（sitemap の 34 と、トップから辿れるプロフィール 1）で、next/image の元の画像は 13 枚、
+  srcset に並ぶ（元の画像, 幅）の組み合わせは最大 106。無料枠の月 5,000 の約 2%。形式と画質は数えない（[料金の説明](https://developers.cloudflare.com/images/pricing/)）。
+  ブラウザが取るのは画面に合う幅だけなので、実際はもっと少ない。有料にはしない）
+- develop を main にマージしてある（`main` に `wrangler.jsonc` と `open-next.config.ts` が入る。Vercel への通常のリリースになる）。
+  **済み**（2027-01-01。[#183](https://github.com/yasudaProduct/neko-plant/pull/183) で本番に出した。前後で本番を GET だけで比べ、変わったのは予定したものだけだった）
+- **作業中は、手順 2 のマージのほかに main へマージしない**（Vercel と Cloudflare の両方にデプロイが走るため）
 
 **手順**
 
 1. Workers Builds の本番ブランチを `main` に戻す（Settings → Build → Branch control。2-4 で検証のあいだだけ `develop` にしている）。
-   本番用のビルド変数で main をビルドし（最初のビルドは main 向けの Deploy Hook で始める）、`cf.neko-and-plant.com`（Access の内側）で表示を確認する
-   （`workers.dev` は無効にしてある）
-2. Workers のカスタムドメインに `neko-and-plant.com`（`www` があればそれも）を追加する。Vercel を向いている既存のレコードと衝突するので、
-   置き換える（削除が必要な場合は、削除から追加までを続けて行い、名前解決できない時間を短くする）
+   これより後は、develop への push ではビルドしない。
+   ビルドの変数の `NEXT_PUBLIC_APP_BASE_URL` を `https://neko-and-plant.com` にして main をビルドし（最初のビルドは main 向けの Deploy Hook で始める）、
+   `cf.neko-and-plant.com`（Access の内側）で表示を確認する（`workers.dev` は無効にしてある）。
+   このときの main の `routes` は cf. だけなので、本番のドメインには触らない。
+   cf. ではログインを確かめない（`NEXT_PUBLIC_APP_BASE_URL` を本番にしたので、ログインの戻り先が本番になる）
+2. `wrangler.jsonc` の `routes` に `neko-and-plant.com` を足す PR を develop に出してマージし、続けて develop → main の PR をマージする。
+   **このマージのあとの Workers Builds のデプロイが切り替えになる**（[公開先](../04-operations/deployment.md#公開先)）
+   - ダッシュボードの Domains & Routes では足さない。ドメインは `routes` が正で、ダッシュボードで足したものは次のデプロイで外れるため
+   - デプロイが、Vercel を向いている A レコードを Worker のものに置き換える（CI からのデプロイは、確認なしで置き換える）。
+     A レコードは手で消さない。手で消さないので、名前が引けない時間も出ない
+   - **手順 1 より前に、この PR を develop にマージしない。** 本番ブランチが develop のままだと、develop へのマージで本番が切り替わる
+     （コードは develop のもの、`NEXT_PUBLIC_APP_BASE_URL` は cf. のままになる）
+   - 切り替えの直後は、カスタムドメインの証明書の発行などで数分不安定になるかもしれない。アクセスの少ない時間に行う
+   - `www` のレコードは無いので、扱わない
 3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する
-4. 1〜2時間、Workers Logs と Webhook の通知、UptimeRobot を見る
+4. 1〜2時間、Workers Logs と Webhook の通知を見る。外形監視（UptimeRobot）はまだ無いので、最初の1時間は `/api/health` とトップを外から1分ごとに GET して確かめる。
+   外形監視は切り替えのあとで作る（事前の Bot Fight Mode の項目）
 5. Search Console でクロールエラーが増えていないか、翌日以降に確認する
 6. 翌日以降に、Phase 3 と同じ4ページの TTFB を日本から測り、[速度と制限の確認](#速度と制限の確認) の本番（Vercel）の値と比べる。
    Workers のメトリクスで CPU 時間と起動時間も見る。遅ければ、手元の workerd で CPU のプロファイルを取り、どこで CPU を使っているかを調べる
@@ -1077,9 +1096,11 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
 
 **ロールバック**
 
-Workers のカスタムドメインを外し、Vercel 向けのレコードを DNS only で戻します。
+Workers のカスタムドメインを外し、Vercel 向けの A レコード（`@`、`76.76.21.21`、**DNS only**）を足します。
+切替の前のレコードはプロキシを通していましたが（P4）、戻すときは DNS only にします（Vercel の証明書が切れていても、Vercel が取り直せるように）。
+次に main にマージする前に、`wrangler.jsonc` の `routes` から `neko-and-plant.com` を消します（消さないと、次のデプロイでまた Worker に付け替わる）。
+手順は [本番を Vercel に戻す](../04-operations/deployment.md#本番を-vercel-に戻すロールバック) にあります。
 DB は共通なので、切替後に作られた投稿もそのまま残ります。
-今は Vercel 向けのレコードもプロキシを通っているので（P4）、戻す先の設定は Phase 2-1 で書き直すときに決め、切替の前に記録しておきます。
 
 移行期間中は main へのマージで **Vercel にもデプロイされ続ける状態を保ち**、ロールバック先が常に最新のコードになるようにします
 （そのため、Vercel 側の環境変数も更新し続けます）。

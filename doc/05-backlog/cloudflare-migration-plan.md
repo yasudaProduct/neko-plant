@@ -1,6 +1,6 @@
 # Vercel → Cloudflare Workers 移行計画
 
-> **ステータス: 進行中（2026-12 に再開。2027-01-01 から Phase 4 の本番の切替）**。現行のデプロイ構成は [../04-operations/deployment.md](../04-operations/deployment.md) です。
+> **ステータス: 進行中（2026-12 に再開。2027-01-01 に本番を Cloudflare Workers に切り替えた。残りは Phase 4 の翌日以降の確認と、Phase 5 の後片付け）**。現行のデプロイ構成は [../04-operations/deployment.md](../04-operations/deployment.md) です。
 >
 > **再開の理由: アプリ版と API を作ることにしたため。** Expo（React Native）でアプリを作り、アプリが使う API を
 > web とは別の Cloudflare Worker として立てます。業務ロジックは `packages/core` に置いて web（Server Actions）と API で共有し、
@@ -1076,7 +1076,8 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
    このときの main の `routes` は cf. だけなので、本番のドメインには触らない。
    cf. ではログインを確かめない（`NEXT_PUBLIC_APP_BASE_URL` を本番にしたので、ログインの戻り先が本番になる）
 2. `wrangler.jsonc` の `routes` に本番を足す PR を develop に出してマージし、続けて develop → main の PR をマージする。
-   **このマージのあとの Workers Builds のデプロイが切り替えになる**（[公開先](../04-operations/deployment.md#公開先)）
+   **このマージのあとの Workers Builds のデプロイが切り替えになる**（[公開先](../04-operations/deployment.md#公開先)）。
+   **済み**（2027-01-01 の 10:35Z。[#186](https://github.com/yasudaProduct/neko-plant/pull/186)・[#187](https://github.com/yasudaProduct/neko-plant/pull/187)。[切替の結果](#切替の結果2027-01-01)）
    - 本番は**ルート**（`neko-and-plant.com/*`）で足す。Vercel を向いた A レコード（プロキシあり）はそのまま残し、その手前で Worker が答える。
      DNS を変えないので、名前が引けない時間は出ない。Worker は自分の URL に問い合わせないので、Vercel には何も届かない
    - ダッシュボードの Domains & Routes では足さない。ドメインは `routes` が正で、ダッシュボードで足したものは次のデプロイで外れるため
@@ -1090,9 +1091,9 @@ CI に次の確認を足します。1つ目と2つ目は、2-3 の3つ目の PR 
      wrangler は端末でない CI では上書きの指定を付けて送るので、A レコードが置き換わると見ていたが、API が断った
      （ビルドのトークンに DNS の権限が無いためかもしれないが、確かめていない）。
      A レコードを消してから付け直す手もあるが、付くまで名前が引けず、その答えを DNS のキャッシュがしばらく覚えるので、ルートに変えた
-3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する
+3. V1〜V13 のうち、本番で安全にできるもの（ログイン、閲覧、自分のテスト投稿の作成と削除、ヘッダ、ヘルスチェック）を確認する。**済み**（2027-01-01。[切替の結果](#切替の結果2027-01-01)）
 4. 1〜2時間、Workers Logs と Webhook の通知を見る。外形監視（UptimeRobot）はまだ無いので、最初の1時間は `/api/health` とトップを外から1分ごとに GET して確かめる。
-   外形監視は切り替えのあとで作る（事前の Bot Fight Mode の項目）
+   外形監視は切り替えのあとで作る（事前の Bot Fight Mode の項目）。外からの GET は**済み**（2027-01-01。[切替の結果](#切替の結果2027-01-01)）
 5. Search Console でクロールエラーが増えていないか、翌日以降に確認する
 6. 翌日以降に、Phase 3 と同じ4ページの TTFB を日本から測り、[速度と制限の確認](#速度と制限の確認) の本番（Vercel）の値と比べる。
    Workers のメトリクスで CPU 時間と起動時間も見る。遅ければ、手元の workerd で CPU のプロファイルを取り、どこで CPU を使っているかを調べる
@@ -1110,6 +1111,28 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 
 移行期間中は main へのマージで **Vercel にもデプロイされ続ける状態を保ち**、ロールバック先が常に最新のコードになるようにします
 （そのため、Vercel 側の環境変数も更新し続けます）。
+
+#### 切替の結果（2027-01-01）
+
+| 時刻（UTC） | できごと |
+| --- | --- |
+| 10:16 | [#186](https://github.com/yasudaProduct/neko-plant/pull/186) を develop にマージ。Workers Builds の本番ブランチは main なので、デプロイはされない |
+| 10:33:09 | [#187](https://github.com/yasudaProduct/neko-plant/pull/187)（develop → main）をマージ |
+| 10:33:19〜10:35:01 | Workers Builds が main をビルドしてデプロイ（102 秒、成功）。最後に本番のルートが付いた（cf. のカスタムドメインはそのまま） |
+| 10:34:43 | 外からの GET で、本番が Vercel から返った最後 |
+| 10:35:05 | 外からの GET で、本番が Worker から返った最初 |
+
+- DNS を変えていないので、切り替えのあいだも本番は返り続けた（20 秒ごとの GET で、エラーは無かった）。同じマージで、戻し先の Vercel にもデプロイされた
+- 切り替えの前（10:17Z）とあと（10:35Z）に、本番の 22 の URL（トップ、植物、投稿、プロフィール、お知らせ、sitemap など）を GET だけで記録して比べた
+  - 変わったのは、`/_headers` が 200 から 404 になったことだけ。Workers では、静的ファイルの `_headers` はヘッダの設定として読まれ、配信されない（Vercel は `public/_headers` をそのまま配っていた）
+  - sitemap の 34 の URL は同じ
+  - 本番の応答に Worker から返った印（`cf-placement: remote-NRT`・`x-opennext: 1`）が付き、Vercel のヘッダ（`x-vercel-id`）が無くなった
+  - セキュリティヘッダ（CSP の nonce・HSTS・`X-Frame-Options` など）が付いている。Cloudflare Web Analytics のスクリプトは CSP と同じ nonce 付きで入り、Google タグも入っている。canonical は本番の URL
+  - http は https に 301 で移り、パスとクエリを保つ（事前に有効にした Always Use HTTPS）
+- 本番で、ログインとログアウト、自分のテスト投稿の作成と削除を試し、問題なかった（手順 3）
+- 切り替えから1時間、`/api/health` を 20 秒ごと、トップを 60 秒ごとに外から GET した（手順 4）。173 回と 58 回、すべて Worker から 200 だった。
+  応答時間の中央値は、`/api/health` が 0.51 秒（切り替えの前の 18 分、Vercel）→ 0.60 秒、トップが 0.84 秒 → 1.00 秒。
+  この GET は Cloudflare のシカゴの拠点を通るので、日本からの速さではない（日本からは手順 6 で測る）
 
 ### Phase 5: 後片付け（0.5日。切替の2〜4週間後）
 
@@ -1131,7 +1154,7 @@ DB は共通なので、切替後に作られた投稿もそのまま残りま�
 | ドキュメント | 更新内容 |
 | --- | --- |
 | [deployment.md](../04-operations/deployment.md) | 構成表、ビルド、ブランチ運用の図、リリース前チェックリスト（「Vercel 側にも設定した」）、本番の環境変数の置き場 |
-| [monitoring.md](../04-operations/monitoring.md) | ログの確認先、Search Console の手順の「Vercel の環境変数」 |
+| [monitoring.md](../04-operations/monitoring.md) | Search Console の手順の「Vercel の環境変数」（ログの確認先は、Phase 4 の切替のあとで直した） |
 | [overview.md](../03-architecture/overview.md) | 技術スタック、構成図、4.5MB の記述 |
 | [storage.md](../03-architecture/storage.md) | 直接アップロードの理由 |
 | [database.md](../04-operations/database.md) | `getPrisma()` の2つの経路（Node.js と Hyperdrive）。Prisma 7 と `prisma.config.ts` は 1-1 で、生成物の分け方（P9）は 2-3 で記載する |
@@ -1200,7 +1223,7 @@ Worker に入れ、実行時の変数が無いものに使います。Workers Bu
 | Phase 1 両対応の変更 | 5〜9日（うち 1-2 の core の切り出しが 3〜5日、1-5 の Next.js 16 への更新が 1〜2日） | Vercel のまま通常のリリース |
 | Phase 2 Cloudflare 側の構築 | 1〜1.5日（Prisma の生成物の差し替えを含む） | なし（`cf` のレコードと Worker が増えるだけ。DNS の移管は要らなかった。2-1） |
 | Phase 3 検証 | 1〜2日 | 本番 Supabase の Redirect URL に一時的に追加 |
-| Phase 4 本番の切替 | 0.5日 + 監視 | **切替**。DNS の付け替えだけで戻せる |
+| Phase 4 本番の切替 | 0.5日 + 監視 | **切替**（2027-01-01）。Worker のルートを外すだけで戻せる |
 | Phase 5 後片付け | 0.5日 | 切替の2〜4週間後 |
 
 合計で作業 **9〜15日**、Vercel の削除までの期間を含めると **約1か月半**です。

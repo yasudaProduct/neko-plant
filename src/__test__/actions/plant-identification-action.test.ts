@@ -57,7 +57,7 @@ const actor = { authId: "auth-1" };
 const aiConfig = {
   provider: "gemini" as const,
   apiKey: "test-key",
-  model: "gemini-2.5-flash-lite",
+  model: "gemini-3.5-flash-lite",
   endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
 };
 

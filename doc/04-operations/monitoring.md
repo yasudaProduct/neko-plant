@@ -32,7 +32,7 @@ Supabase Auth への問い合わせは起きませんが、**middleware 自体�
 これは検知できたほうがよい挙動なので、あえて middleware から除外していません。
 
 エラーの詳細は返しません。障害の内容は攻撃者への情報になるため、
-原因は Vercel のログか Webhook 通知で確認します。
+原因は Workers Logs（Worker の Observability）か Webhook 通知で確認します（本番を Vercel に戻したときは Vercel のログ）。
 
 キャッシュされると監視の意味がなくなるため `no-store` を返し、`force-dynamic` で毎回実行します。
 `robots.ts` で `/api/` をクロール対象から除外しています。
@@ -70,7 +70,7 @@ try {
 
 - **`await` しません。** 通知の失敗や遅延がユーザーのリクエストに影響しないようにします。
 - **例外を投げません。** 通知経路の障害でアプリが落ちるのは本末転倒です。
-- 常に構造化 JSON で `console.error` します（Vercel のログに残る）。
+- 常に構造化 JSON で `console.error` します（本番では Workers Logs に残る。Vercel で動かしたときは Vercel のログ）。
   `ERROR_WEBHOOK_URL` があれば、加えて Webhook に投げます。
 - **Webhook はレスポンスを返した後に送ります**（Next.js の `after()`）。サーバーレスの実行環境は、
   レスポンスを返した後の処理を打ち切ることがあるためです。リクエストの外（Vitest や tsx のスクリプト）では
@@ -116,8 +116,8 @@ Slack と Discord の Incoming Webhook に対応します。URL のホスト名�
 
 **今の設定**: Slack の Incoming Webhook の URL を、Cloudflare の Worker にシークレットとして入れています
 （2027-01-01。移行計画の [V12](../05-backlog/cloudflare-migration-plan.md#機能の確認の結果) で届くことを確かめた）。
-Phase 4 で本番を Worker に切り替えると、そのまま本番の通知になります。Vercel の本番には入れていません。
-通知には、どの環境から送ったかは出ません（今の cf. は Access の内側で、使うのは管理者だけです）。
+2027-01-01 に本番を Worker に切り替えたので（移行計画の Phase 4）、これが本番の通知です。戻し先の Vercel には入れていません（Vercel に戻したあいだは、通知は届きません）。
+通知には、どの環境から送ったかは出ません（検証用の cf. も本番と同じ Worker で、Access の内側から管理者だけが使います）。
 
 #### Slack で URL を作る
 

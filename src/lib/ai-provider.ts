@@ -24,7 +24,7 @@ export interface AiProviderConfig {
 
 /** プロバイダーごとのデフォルトモデル */
 const DEFAULT_MODELS: Record<AiProviderType, string> = {
-  gemini: "gemini-2.5-flash-lite",
+  gemini: "gemini-3.5-flash-lite",
   openai: "gpt-4o-mini",
   mock: "mock",
 };

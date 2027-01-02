@@ -11,11 +11,12 @@ Gemini も OpenAI 互換エンドポイントを提供しているため、メ�
 
 | `AI_PROVIDER` | 既定モデル | APIキー環境変数 |
 | --- | --- | --- |
-| `gemini`（既定） | `gemini-2.5-flash-lite` | `GEMINI_API_KEY` |
+| `gemini`（既定） | `gemini-3.5-flash-lite` | `GEMINI_API_KEY` |
 | `openai` | `gpt-4o-mini` | `OPENAI_API_KEY` |
 | `mock` | — | 不要 |
 
 `AI_PLANT_ID_MODEL` を設定すると既定モデルを上書きできます。
+上書きしている環境では、コードの既定モデルを変えても反映されません。モデルを変えるときは環境変数も確認します。
 
 ### mock プロバイダー
 
@@ -42,6 +43,9 @@ AI の API がエラーを返したときは、Server Action が失敗（「AI�
   Google AI Studio の Billing で残高を足すと戻る。本番の Worker（検証用の cf. も同じ Worker）と、戻し先の Vercel は同じキーを使っているので、どれも止まる
 - 残高を足すまで止めておくなら、API キーの環境変数を外す。上の「未設定時の挙動」になり、エラーの表示・API の呼び出し・通知が止まる
   （Worker は、ダッシュボードの「変数とシークレット」で値を変えて「デプロイ」を押すとすぐ効く。Vercel は環境変数を変えたあとに再デプロイが要る）
+- 2027-01-03 には、ローカルで Gemini が HTTP 404（`This model models/gemini-2.5-flash-lite is no longer available to new users`）を返していた。
+  モデルの提供が終わったときの応答で、既定モデルを `gemini-3.5-flash-lite` に変えて対応した。モデル一覧の API には使えないモデルも載るので、
+  後継のモデルは実際に呼んで確かめる
 
 ## 処理の流れ
 
